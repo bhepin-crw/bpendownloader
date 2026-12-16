@@ -6,7 +6,7 @@ Archives a XenForo thread to one HTML file, PDF or EPUB.
 
 Both executables build from the same source. `xenoforo-thread-archiver.exe` carries a blue theme. `xenoforo-thread-sequential-downloader.exe` carries a green theme but isn't labeled as 'Bluepencil's XenForo Downloader'.
 
-Only one instance runs at a time; a second launch automatically exits. This also means that you only download one thread at a time; important to firmly close the idea of hammering a server with too many requests and getting blocked. By effectively acting like a human making one by one Save As page actions is how it passes most Cloudflare limits.
+The app may take a bit of time to decompress on first run. Only one app instance may run at a time; a second launch automatically exits. This also means that you only download one thread at a time; important to firmly close the idea of hammering a server with too many requests and getting blocked. By effectively acting like a human making one by one Save As page actions is how it passes most Cloudflare limits.
 
 ## Use
 
