@@ -61,4 +61,3 @@ python bbcode_check.py
 - `make_splash.py`: writes both splash PNGs.
 - `guards_check.py`, `ui_check.py`, `bbcode_check.py`, `layout_check.py`, `frozen_probe.py`: tests.
 - `splash_check.ps1`, `theme_shot.ps1`, `measure_startup.ps1`: launch, splash and theme measurement.
-- `archiver.spec`, `xenoforo-thread-archiver.spec`, `xfprobe.spec`, `xfprobe-trim.spec`: earlier specs.
