@@ -12,7 +12,7 @@ The app may take a bit of time to decompress on first run. Only one app instance
 
 Paste a thread URL and press `[OPEN]`. If Cloudflare or a CAPTCHA appears, solve it in the embedded view. Pick `ALL` or `Threadmarks only` under Include, then HTML, PDF or EPUB under Save as. Press `[ARCHIVE]`. The app visits each page in turn with a random 1.5 to 2.5 second pause, writes the pages to a temp folder, and builds one file after the last page.
 
-The archive keeps posts, authors, dates, post IDs, images and BBCode HTML. It strips navigation, header, footer, ads, scripts, styles, iframes and signatures. A sticky toolbar in the HTML holds the threadmark filters (Threadmarks/Sidestory/Apocrypha/Media/Informational, etc.), font and size controls and a dark/light switch.
+The archive keeps posts, authors, dates, post IDs, images and BBCode HTML. It strips navigation, header, footer, ads, scripts, styles, iframes and signatures. A sticky toolbar in the HTML holds the threadmark filters (Threadmarks / Sidestory / Apocrypha / Media / Informational, etc.), font and size controls and a dark/light switch.
 
 ## Failure handling
 
