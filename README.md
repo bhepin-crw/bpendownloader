@@ -2,21 +2,27 @@
 
 Archives a XenForo thread to one HTML file, PDF or EPUB.
 
-Both executables build from the same source. `xenoforo-thread-archiver.exe` carries a blue theme and `splash_blue.png`. `xenoforo-thread-sequential-downloader.exe` carries a green theme and `splash_green.png`. Window heading, colours and title follow the executable name. The build-time variable `XFA_SPLASH` selects the splash image. Only one instance runs at a time; a second launch exits.
+Both executables build from the same source. `xenoforo-thread-archiver.exe` carries a blue theme and the heading "Bluepencil's XenForo Thread Archiver". `xenoforo-thread-sequential-downloader.exe` carries a green theme and the heading "XENFORO THREAD SEQUENTIAL DOWNLOADER", so it is not labeled as Bluepencil's XenForo Downloader. The build-time variable `XFA_SPLASH` selects the splash image.
+
+Only one instance runs at a time; a second launch exits on its own. This also limits a session to one thread at a time, which matters: the app behaves like a person saving pages one by one, and that is how it passes most Cloudflare limits without hammering the server.
 
 ## Use
 
-Paste a thread URL and press `[OPEN]`. If Cloudflare or a CAPTCHA appears, solve it in the embedded view. Pick `ALL` or `Threadmarks only` under Include, then HTML, PDF or EPUB under Save as. Press `[ARCHIVE]`. The app visits each page in turn with a 1.5 to 2.5 second pause, writes the pages to a temp folder, and builds one file after the last page.
+Paste a thread URL and press `[OPEN]`. If Cloudflare or a CAPTCHA appears, solve it in the embedded view. Pick `ALL` or `Threadmarks only` under Include, then HTML, PDF or EPUB under Save as. Press `[ARCHIVE]`. The app visits each page in turn with a random 1.5 to 2.5 second pause, writes the pages to a temp folder, and builds one file after the last page.
 
-The archive keeps posts, authors, dates, post IDs, images and BBCode HTML. It strips navigation, header, footer, ads, scripts, styles, iframes and signatures. A sticky toolbar holds the threadmark filters, font and size controls and the dark/light switch.
+The archive keeps posts, authors, dates, post IDs, images and BBCode HTML. It strips navigation, header, footer, ads, scripts, styles, iframes and signatures. A sticky toolbar in the HTML holds the threadmark filters (Threadmarks, Sidestory, Apocrypha, Media, Informational and the other categories present), font and size controls, and the dark/light switch.
 
 ## Failure handling
 
-The app reads the page count from the `.pageNav` element. When a page looks like a Cloudflare interstitial it grabs the page once more before recording a failure. A rate-limit page waits 30, 60 or 120 seconds according to the retry counter, and honours a stated "try again in N" delay. After the retries run out the run pauses until `[RESUME]`. Other bad pages wait 5, 15 or 30 seconds. A page that fails to load twice stops the run; pages already captured are kept. For five pages after a rate limit, the pause between pages doubles. The app browses as a guest. Login-only forums stay closed.
+The app reads the page count from the `.pageNav` element. When a page looks like a Cloudflare interstitial it grabs the page once more before recording a failure. A rate-limit page waits 30, 60 or 120 seconds according to the retry counter, and honours a stated "try again in N" delay. After the retries run out the run pauses until `[RESUME]`. Other bad pages wait 5, 15 or 30 seconds. A page that fails to load twice stops the run; pages already captured are kept. For five pages after a rate limit, the pause between pages doubles.
+
+## Login
+
+The app browses as a guest. It is a real embedded browser, so logging in through the app gives access to member-only threads.
 
 ## Export
 
-PDF output uses A4 paper with 12 mm margins. The print stylesheet hides the toolbar and opens spoilers and quotes. EPUB output is EPUB3 with 40 posts per section, the `mimetype` entry stored first, and images bundled under a size cap.
+PDF output uses A4 paper with 12 mm margins. The print stylesheet hides the toolbar and expands all spoilers and quotes. EPUB output is EPUB3 with 40 posts per section, the `mimetype` entry stored first, and images bundled under a size cap.
 
 ## Build
 
