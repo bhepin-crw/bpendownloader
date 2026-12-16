@@ -1,43 +1,40 @@
 # Bluepencil's XenForo Downloader
 
-Archives a whole XenForo thread into one standalone `.htm` file — or a single PDF / EPUB.
-No install, no separate browser, no driver: the Chrome engine is **embedded inside the app window**,
-so Cloudflare challenges are solved right there and the session cookie lives in the real browser context.
+Archives a XenForo thread to one file: HTML, PDF or EPUB.
 
-## Two builds, one source
+## Builds
 
-| Build | Window theme | Splash |
+| EXE | Theme | Splash |
 | --- | --- | --- |
 | `xenoforo-thread-archiver.exe` | Royale Energy Blue | `splash_blue.png` |
-| `xenoforo-thread-sequential-downloader.exe` | Green (XP beige body) | `splash_green.png` |
+| `xenoforo-thread-sequential-downloader.exe` | Green | `splash_green.png` |
 
-Heading, colours and title switch at runtime on the executable name. The only build-time difference is
-the embedded splash PNG, selected with the `XFA_SPLASH` environment variable in the spec.
+Heading, colours and window title switch on the EXE name. `XFA_SPLASH` selects the splash PNG at build time. One instance per machine; a second launch exits.
 
 ## Use
 
-1. Paste a thread URL, press **[OPEN]**.
-2. If Cloudflare / CAPTCHA appears, solve it in the embedded view.
-3. Pick **Include** — `ALL` or `Threadmarks only` — and **Save as** — `HTML`, `PDF` or `EPUB` (one at a time).
-4. Press **[ARCHIVE]**. Pages are captured one at a time at human pace, then repacked into one file.
+1. Paste a thread URL. `[OPEN]`
+2. Solve Cloudflare or CAPTCHA in the embedded view if it appears.
+3. `Include:` ALL or Threadmarks only. `Save as:` HTML, PDF or EPUB. One format.
+4. `[ARCHIVE]`. Pages are captured one at a time, then repacked into one file.
 
-Output keeps posts, authors, dates, post IDs, images and BBCode-rendered HTML; it strips nav, header,
-footer, ads, scripts, styles, iframes and signatures. The archive ships with a sticky toolbar
-(threadmark filters, font and size selectors, dark/light toggle) and working spoilers and expandable quotes.
+Kept: posts, authors, dates, post IDs, images, BBCode HTML. Dropped: nav, header, footer, ads, scripts, styles, iframes, signatures. The saved page has a sticky toolbar with threadmark filters, font and size, dark/light.
 
-## Notes
+## Behaviour
 
-- Reads XenForo's page navigator for the page count; Cloudflare false positives are re-grabbed.
-- Behaves as a guest browser — login-walled forums stay closed.
-- PDF export prints A4 with 12 mm margins through a `@media print` stylesheet (toolbar hidden, spoilers and quotes expanded).
-- EPUB export writes EPUB3 with 40 posts per section, `mimetype` stored first, and bundles images under a size cap.
+- Page count comes from `.pageNav`. A suspected Cloudflare page is re-grabbed once before it counts as a failure.
+- Guest browser. Login-walled forums stay closed.
+- Rate limit pages back off 30/60/120 s, honour "try again in N", then pause for `[RESUME]`. Other bad pages back off 5/15/30 s. A load that fails twice stops the run and keeps captured pages.
+- Inter-page pause is 1.5–2.5 s, doubled for the five pages after a rate limit.
+- PDF: A4, 12 mm margins. Print stylesheet hides the toolbar, expands spoilers and quotes.
+- EPUB: EPUB3, 40 posts per section, `mimetype` stored first, images bundled under a size cap.
 
 ## Build
 
-Requires Python 3.11 with `PyQt6`, `PyQt6-WebEngine`, `beautifulsoup4`, `Pillow` and `pyinstaller`.
+Python 3.11 with `PyQt6`, `PyQt6-WebEngine`, `beautifulsoup4`, `Pillow`, `pyinstaller`.
 
 ```powershell
-python make_splash.py                        # writes splash_blue.png and splash_green.png
+python make_splash.py
 
 $env:XFA_SPLASH='splash_blue.png'
 pyinstaller --clean --noconfirm --distpath "$PWD\dist" --workpath "$PWD\build" "$PWD\archiver-trimmed.spec"
@@ -48,21 +45,23 @@ pyinstaller --clean --noconfirm --distpath "$PWD\dist" --workpath "$PWD\build" "
 Copy-Item "$PWD\dist\xenoforo-thread-archiver-trimmed.exe" "$PWD\build_green.exe" -Force
 ```
 
-`Build complete!` followed by exit code 1 is PyInstaller's normal onefile cleanup, not a failure.
+Exit code 1 after `Build complete!` is the onefile cleanup, not a failure.
 
-## Checks
+## Tests
 
 ```powershell
-python guards_check.py    # archive structure, export formats, print CSS, EPUB layout, filename rules
-python ui_check.py        # window/theme/browser geometry
-python bbcode_check.py    # spoilers, quotes, code blocks, image preservation
+python guards_check.py
+python ui_check.py
+python bbcode_check.py
 ```
+
+`guards_check.py` covers archive structure, export formats, print CSS, EPUB layout, backoff, page count and filename rules.
 
 ## Files
 
-- `archiver.py` — the whole app (PyQt6 window, embedded `QWebEngineView`, capture loop, HTML/PDF/EPUB writers)
-- `archiver-trimmed.spec` — production PyInstaller spec
-- `make_splash.py` — generates the two splash PNGs at build time
-- `guards_check.py`, `ui_check.py`, `bbcode_check.py`, `layout_check.py`, `frozen_probe.py` — test harnesses
-- `splash_check.ps1`, `theme_shot.ps1`, `measure_startup.ps1` — launch, splash and theme measurement
-- `archiver.spec`, `xenoforo-thread-archiver.spec`, `xfprobe.spec`, `xfprobe-trim.spec` — earlier/experimental specs
+- `archiver.py`: the app. PyQt6 window, embedded `QWebEngineView`, capture loop, HTML/PDF/EPUB writers.
+- `archiver-trimmed.spec`: production spec.
+- `make_splash.py`: writes both splash PNGs.
+- `guards_check.py`, `ui_check.py`, `bbcode_check.py`, `layout_check.py`, `frozen_probe.py`: tests.
+- `splash_check.ps1`, `theme_shot.ps1`, `measure_startup.ps1`: launch, splash and theme measurement.
+- `archiver.spec`, `xenoforo-thread-archiver.spec`, `xfprobe.spec`, `xfprobe-trim.spec`: earlier specs.
