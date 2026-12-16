@@ -12,7 +12,7 @@ The archive keeps posts, authors, dates, post IDs, images and BBCode HTML. It st
 
 ## Failure handling
 
-The app reads the page count from the `.pageNav` element. When a page looks like a Cloudflare interstitial it grabs the page once more before recording a failure. A rate-limit page waits 30, 60 or 120 seconds according to the retry counter, and honours a stated "try again in N" delay. After the retries run out the run pauses until `[RESUME]`. Other bad pages wait 5, 15 or 30 seconds. A page that fails to load twice stops the run; pages already captured are kept. For five pages after a rate limit, the pause between pages doubles. The app browses as a guest, so login-only forums stay closed.
+The app reads the page count from the `.pageNav` element. When a page looks like a Cloudflare interstitial it grabs the page once more before recording a failure. A rate-limit page waits 30, 60 or 120 seconds according to the retry counter, and honours a stated "try again in N" delay. After the retries run out the run pauses until `[RESUME]`. Other bad pages wait 5, 15 or 30 seconds. A page that fails to load twice stops the run; pages already captured are kept. For five pages after a rate limit, the pause between pages doubles. The app browses as a guest. Login-only forums stay closed.
 
 ## Export
 
