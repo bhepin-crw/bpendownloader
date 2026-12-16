@@ -45,7 +45,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QPushButton, QLabel, QFileDialog, QMessageBox,
     QProgressBar, QStyleFactory, QStyle, QSizePolicy, QCheckBox
 )
-from PyQt6.QtCore import QUrl, Qt, QTimer, QRect, QPoint, QSize
+from PyQt6.QtCore import QUrl, Qt, QTimer, QRect, QPoint, QSize, QLockFile, QDir
 from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QFont, QIcon, QPixmap
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebEngineCore import QWebEnginePage
@@ -71,6 +71,9 @@ PAGE_TIMEOUT_MS = 60000
 LOAD_ATTEMPTS = 2       # 1 retry, then the run stops
 CONTENT_ATTEMPTS = 4    # 3 auto-retries with backoff, then manual [RESUME]
 RETRY_BACKOFF_MS = (5000, 15000, 30000)
+RATE_LIMIT_BACKOFF_MS = (30000, 60000, 120000, 300000)
+RATE_LIMIT_DELAY_FACTOR = 2
+RATE_LIMIT_DELAY_PAGES = 5
 
 # A thread at least this long asks for confirmation before the run starts.
 LONG_RUN_PAGES = 200
@@ -595,10 +598,55 @@ CHALLENGE_TITLE_MARKERS = (
     'ray id',
 )
 
+RATE_LIMIT_TITLE_MARKERS = (
+    'too many requests',
+    '429 too many',
+    '529 too many',
+    'error 429',
+    'error 529',
+    'rate limit',
+    'rate limited',
+    'service unavailable',
+)
+
+RATE_LIMIT_PHRASE_MARKERS = (
+    'too many requests',
+    'rate limit exceeded',
+    'rate limited',
+    'you are being rate limited',
+    'please try again in',
+    'try again in a few minutes',
+    'error 529',
+    'error 429',
+)
+
+RETRY_AFTER_RE = re.compile(
+    r'(?:try again in|retry after|wait(?:\s+for)?|please wait)\s+(\d+)\s*(second|minute|hour)s?',
+    re.IGNORECASE)
+
+
+def parse_retry_after(html):
+    """Seconds requested by a rate-limit page, or None."""
+    if not html:
+        return None
+    text = re.sub(r'<[^>]+>', ' ', html[:20000])
+    text = re.sub(r'\s+', ' ', text)
+    m = RETRY_AFTER_RE.search(text)
+    if not m:
+        return None
+    n = int(m.group(1))
+    unit = m.group(2).lower()
+    if unit.startswith('minute'):
+        n *= 60
+    elif unit.startswith('hour'):
+        n *= 3600
+    return n
+
 
 def inspect_page(html):
     """One parse: flag an interstitial / block page and count real posts."""
-    out = {'challenge': False, 'posts': 0, 'title': '', 'marker': None}
+    out = {'challenge': False, 'rate_limited': False, 'retry_after': None,
+           'posts': 0, 'title': '', 'marker': None}
     if not html or len(html) < 100:
         out['challenge'] = True
         out['marker'] = 'empty/too-short html'
@@ -631,12 +679,24 @@ def inspect_page(html):
             return out
     if posts == 0:
         head = html.lower()[:3000]
+        t_low = title.lower()
+        for marker in RATE_LIMIT_PHRASE_MARKERS:
+            if marker in head:
+                out['rate_limited'] = True
+                out['marker'] = marker
+                out['retry_after'] = parse_retry_after(html)
+                return out
+        for marker in RATE_LIMIT_TITLE_MARKERS:
+            if marker in t_low:
+                out['rate_limited'] = True
+                out['marker'] = marker
+                out['retry_after'] = parse_retry_after(html)
+                return out
         for marker in CHALLENGE_PHRASE_MARKERS:
             if marker in head:
                 out['challenge'] = True
                 out['marker'] = marker
                 return out
-        t_low = title.lower()
         for marker in CHALLENGE_TITLE_MARKERS:
             if marker in t_low:
                 out['challenge'] = True
@@ -1226,6 +1286,7 @@ class ArchiverWindow(QMainWindow):
         self._load_started_at = None  # browser loadStarted timestamp
         self._load_duration = None    # seconds for the last completed page load
         self._page_attempts = 0       # failed attempts on the current page
+        self._slow_pages = 0          # pages with stretched delay after a rate limit
         self._paused = False          # paused on a challenge / block page
         self._pause_page = 0
         self._pause_reason = ''
@@ -1259,6 +1320,7 @@ class ArchiverWindow(QMainWindow):
         self._regrab_attempted = False
         self._page_cycles = []
         self._page_attempts = 0
+        self._slow_pages = 0
         self._paused = False
         self._pause_page = 0
         self._pause_reason = ''
@@ -1842,6 +1904,11 @@ class ArchiverWindow(QMainWindow):
 
             # A Cloudflare interstitial or a page without posts is never a page.
             info = inspect_page(html)
+            if info.get('rate_limited'):
+                marker = info.get('marker') or 'rate limit'
+                self._handle_page_failure(page_num, 'Rate limited (%s)' % marker,
+                                          rate_limited=True, retry_after=info.get('retry_after'))
+                return
             if info['challenge']:
                 if not self._regrab_attempted:
                     self._regrab_attempted = True
@@ -1869,6 +1936,8 @@ class ArchiverWindow(QMainWindow):
                 f.write(html)
             self._saved_files.append((page_num, path))
             self._page_attempts = 0
+            if self._slow_pages > 0:
+                self._slow_pages -= 1
 
             self.set_status('Saved page %d of %d' % (page_num, self._total_pages))
             self.progress.setValue(int(page_num / max(self._total_pages, 1) * 100))
@@ -1894,14 +1963,21 @@ class ArchiverWindow(QMainWindow):
         except Exception as exc:
             self.set_status('Navigate error: %s' % exc, 'err')
 
-    def _handle_page_failure(self, page_num, reason, load_failure=False):
+    def _handle_page_failure(self, page_num, reason, load_failure=False,
+                             rate_limited=False, retry_after=None):
         """A page failed. It is never counted as a page."""
         self._watchdog.stop()
         self._page_started_at = None
         limit = LOAD_ATTEMPTS if load_failure else CONTENT_ATTEMPTS
         self._page_attempts += 1
         if self._page_attempts < limit:
-            backoff = RETRY_BACKOFF_MS[min(self._page_attempts - 1, len(RETRY_BACKOFF_MS) - 1)]
+            if rate_limited:
+                backoff = RATE_LIMIT_BACKOFF_MS[min(self._page_attempts - 1, len(RATE_LIMIT_BACKOFF_MS) - 1)]
+                if retry_after:
+                    backoff = max(backoff, int(retry_after) * 1000)
+                self._slow_pages = RATE_LIMIT_DELAY_PAGES
+            else:
+                backoff = RETRY_BACKOFF_MS[min(self._page_attempts - 1, len(RETRY_BACKOFF_MS) - 1)]
             self.set_status('%s on page %d - retry %d/%d in %d s'
                             % (reason, page_num, self._page_attempts, limit - 1, backoff // 1000), 'err')
             token = self._run_token
@@ -1962,6 +2038,13 @@ class ArchiverWindow(QMainWindow):
             if self._temp_dir and os.path.isdir(self._temp_dir):
                 shutil.rmtree(self._temp_dir, ignore_errors=True)
 
+    def _next_delay(self):
+        """Inter-page pause; stretched while recovering from a rate limit."""
+        delay = random.randint(DELAY_MIN_MS, DELAY_MAX_MS)
+        if self._slow_pages > 0:
+            delay *= RATE_LIMIT_DELAY_FACTOR
+        return delay
+
     def _on_load_started(self):
         self._load_started_at = time.monotonic()
 
@@ -1990,13 +2073,13 @@ class ArchiverWindow(QMainWindow):
         if self._pending_archive:
             self._pending_archive = False
             token = self._run_token
-            delay = random.randint(DELAY_MIN_MS, DELAY_MAX_MS)
+            delay = self._next_delay()
             QTimer.singleShot(delay, lambda t=token: self._get_page_html(self._on_got_page1, t))
             return
 
         if self._current_page > 0 and self._current_page <= self._total_pages:
             # Give JS a moment to render, then get HTML. The pause is random.
-            delay = random.randint(DELAY_MIN_MS, DELAY_MAX_MS)
+            delay = self._next_delay()
             token = self._run_token
             QTimer.singleShot(delay, lambda t=token: self._get_page_html(self._on_got_next_page, t))
 
@@ -2221,6 +2304,13 @@ def _close_splash():
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName('XenForo Thread Archiver')
+
+    lock = QLockFile(os.path.join(QDir.tempPath(), 'xenforo-thread-archiver.lock'))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(100):
+        _close_splash()
+        QMessageBox.information(None, app_window_title(), 'Already running.')
+        sys.exit(0)
     
     # Global exception handler
     def handle_exception(exc_type, exc_value, exc_traceback):

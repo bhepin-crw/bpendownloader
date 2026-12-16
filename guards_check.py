@@ -28,6 +28,13 @@ BLOCK = ('<html><head><title>Access denied</title></head><body>'
 EMPTY = ('<html><head><title>Some Thread - XenForo</title></head><body>'
          '<div class="p-nav"><a href="/t/x/page-5/">5</a></div></body></html>')
 
+RL = ('<html><head><title>Too many requests</title></head><body>'
+      '<h1>Too many requests</h1><p>Please try again in 45 seconds.</p></body></html>')
+
+RL_PLAIN = ('<html><head><title>Error 529</title></head><body>'
+            '<div class="error"><h1>Error 529</h1><p>Rate limit exceeded. '
+            'The server is temporarily unable to handle this request.</p></div></body></html>')
+
 TM_POST = '''<article class="message message--post hasThreadmark threadmark-category-1 js-post" id="post-{pid}" data-postid="{pid}">
   <div class="message-name"><a class="username">Pilot</a></div>
   <time datetime="2026-01-02T03:04:05Z">Jan 2, 2026</time>
@@ -68,6 +75,15 @@ check('block page flagged', archiver.inspect_page(BLOCK)['challenge'] is True)
 check('empty page has 0 posts', archiver.inspect_page(EMPTY)['posts'] == 0)
 check('thread mentioning cloudflare not flagged',
       archiver.inspect_page(MENTIONS_CF)['challenge'] is False, archiver.inspect_page(MENTIONS_CF))
+_rl = archiver.inspect_page(RL)
+check('rate limit page flagged', _rl['rate_limited'] is True and _rl['challenge'] is False, _rl)
+check('rate limit retry-after parsed', _rl['retry_after'] == 45, _rl)
+check('rate limit phrase without number has no retry-after',
+      archiver.inspect_page(RL_PLAIN)['retry_after'] is None, archiver.inspect_page(RL_PLAIN))
+check('retry-after minutes convert to seconds',
+      archiver.parse_retry_after('<p>Please try again in 2 minutes.</p>') == 120)
+check('thread with a rate limit post is not flagged',
+      archiver.inspect_page(MENTIONS_CF)['rate_limited'] is False, archiver.inspect_page(MENTIONS_CF))
 
 # ------------------------------------------------------------------ page count
 check('page count is not clamped to 100', archiver.page_count_from_html(LONG) == 350,
@@ -166,9 +182,42 @@ check('zero-post page not saved', len(w._saved_files) == 0)
 check('zero-post page not counted', requested == [], requested)
 check('zero-post page schedules retry', 'No posts on page 3 - retry 1/3 in 5 s' in w.status_label.text(), w.status_label.text())
 
+token = fresh(page=2)
+w._page_html = RL
+w._save_current_page(2, token)
+check('rate limit page not saved', len(w._saved_files) == 0)
+check('rate limit uses long backoff with retry-after',
+      'Rate limited (too many requests) on page 2 - retry 1/3 in 45 s' in w.status_label.text(), w.status_label.text())
+check('rate limit stretches page delay', w._slow_pages == archiver.RATE_LIMIT_DELAY_PAGES and w._next_delay() >= 3000,
+      (w._slow_pages, w._next_delay()))
+
+token = fresh(page=2)
+w._page_html = RL_PLAIN
+w._save_current_page(2, token)
+check('rate limit default backoff 30 s',
+      'retry 1/3 in 30 s' in w.status_label.text(), w.status_label.text())
+w._page_attempts = 1
+w._page_html = RL_PLAIN
+w._save_current_page(2, token)
+check('rate limit backoff 60 s on second retry',
+      'retry 2/3 in 60 s' in w.status_label.text(), w.status_label.text())
+w._page_attempts = 2
+w._page_html = RL_PLAIN
+w._save_current_page(2, token)
+check('rate limit backoff 120 s on third retry',
+      'retry 3/3 in 120 s' in w.status_label.text(), w.status_label.text())
+w._page_attempts = 3
+w._page_html = RL_PLAIN
+w._save_current_page(2, token)
+check('rate limit pauses after retries', w._paused and w.btn_resume.isEnabled(), w.status_label.text())
+w._slow_pages = 0
+
 token = fresh(page=1)
 w._page_html = NORMAL
+w._slow_pages = 5
 w._save_current_page(1, token)
+check('good page decrements stretched delay counter', w._slow_pages == 4, w._slow_pages)
+w._slow_pages = 0
 check('good page saved', len(w._saved_files) == 1, len(w._saved_files))
 check('good page advances to page 2', requested == [2], requested)
 check('good page file on disk', os.path.exists(w._saved_files[0][1]))
