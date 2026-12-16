@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+build/
+dist/
+build_*.exe
+*.backup
+*.backup-prev.exe
