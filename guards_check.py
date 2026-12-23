@@ -471,6 +471,151 @@ check('print stylesheet expands spoilers',
       '.bbCodeSpoiler-content, .bbCodeBlock.block-collapse .block-content { display: block !important; }'
       in archiver.CSS)
 
+# ----------------------------------------------------- threadmarks index parse
+check('threadmarks index url comes from the thread root',
+      archiver.threadmarks_index_url('https://f.example/threads/some-thread.12345/')
+      == 'https://f.example/threads/some-thread.12345/threadmarks/',
+      archiver.threadmarks_index_url('https://f.example/threads/some-thread.12345/'))
+check('threadmarks index url ignores a page suffix',
+      archiver.threadmarks_index_url('https://f.example/threads/some-thread.12345/page-7/')
+      == 'https://f.example/threads/some-thread.12345/threadmarks/',
+      archiver.threadmarks_index_url('https://f.example/threads/some-thread.12345/page-7/'))
+
+TM_INDEX = ('<html><body>'
+            '<a href="/threads/some-thread.12345/post-100">Chapter 1</a>'
+            '<a href="/threads/some-thread.12345/post-101#post-101">Chapter 2</a>'
+            '<a href="/posts/102/">Chapter 3</a>'
+            '<a href="/threads/other-thread.999/post-999">Other thread</a>'
+            '<a href="/threads/some-thread.12345/">Thread</a>'
+            '<a class="pageNav-page" href="/threads/some-thread.12345/threadmarks/page-2">2</a>'
+            '<a href="/threads/some-thread.12345/threadmarks?category_id=2">Sidestory</a>'
+            '</body></html>')
+_idx = archiver.parse_threadmarks_index(
+    TM_INDEX, 'https://f.example/threads/some-thread.12345/threadmarks/')
+check('threadmarks index entries are collected',
+      [p for p, u in _idx['entries']] == ['100', '101', '102'], _idx['entries'])
+check('threadmarks post links from other threads are ignored',
+      '999' not in [p for p, u in _idx['entries']], _idx['entries'])
+check('threadmark entry urls resolve against the index',
+      _idx['entries'][0][1] == 'https://f.example/threads/some-thread.12345/post-100',
+      _idx['entries'][0][1])
+check('threadmarks index pagination is followed',
+      'https://f.example/threads/some-thread.12345/threadmarks/page-2' in _idx['index_urls'],
+      _idx['index_urls'])
+check('threadmarks category tabs are followed',
+      'https://f.example/threads/some-thread.12345/threadmarks?category_id=2' in _idx['index_urls'],
+      _idx['index_urls'])
+
+# --------------------------------------------------------- threadmarks only run
+check('threadmarks only filter keeps marked posts',
+      [p['id'] for p in archiver.filter_threadmarked(_tm)] == ['post-1'],
+      [p['id'] for p in archiver.filter_threadmarked(_tm)])
+
+TM_INDEX_1 = ('<html><head><title>Some Thread - XenForo</title></head><body>'
+              '<a href="/threads/some-thread.12345/post-100">Chapter 1</a>'
+              '<a href="/threads/some-thread.12345/post-101">Chapter 2</a>'
+              '<a href="/threads/some-thread.12345/post-102">Chapter 3</a>'
+              '<a class="pageNav-page" href="/threads/some-thread.12345/threadmarks/page-2">2</a>'
+              '</body></html>')
+TM_INDEX_2 = ('<html><head><title>Some Thread - XenForo</title></head><body>'
+              '<a href="/threads/some-thread.12345/post-103">Chapter 4</a>'
+              '</body></html>')
+TM_PAGE_1 = ('<html><head><title>Some Thread - XenForo</title></head><body>'
+             + TM_POST.format(pid=100) + TM_POST.format(pid=101) + POST.format(pid=200)
+             + '</body></html>')
+TM_PAGE_3 = ('<html><head><title>Some Thread - XenForo</title></head><body>'
+             + TM_POST.format(pid=103) + '</body></html>')
+
+tm_nav = []
+
+
+def fresh_tm():
+    tm_nav[:] = []
+    finalized[:] = []
+    requested[:] = []
+    w._reset_archive_state()
+    w._tm_mode = True
+    w._tm_current_url = 'https://f.example/threads/some-thread.12345/threadmarks/'
+    w._base_url_str = 'https://f.example/threads/some-thread.12345/'
+
+
+w._tm_navigate = lambda url: tm_nav.append(url)
+
+fresh_tm()
+w._tm_on_index(TM_INDEX_1)
+check('threadmarks run reads the index', len(w._tm_entries) == 3, w._tm_entries)
+check('threadmarks run follows index pagination',
+      bool(tm_nav) and tm_nav[-1].endswith('/threadmarks/page-2'), tm_nav)
+w._tm_on_index(TM_INDEX_2)
+check('threadmarks run collects every index page', len(w._tm_entries) == 4, w._tm_entries)
+check('threadmarks run opens the first threadmark',
+      bool(tm_nav) and tm_nav[-1].endswith('/post-100'), tm_nav)
+foot = w.info_label.text()
+check('threadmarks estimate counts threadmark pages',
+      'Threadmarks downloading EST: 4 Pages' in foot, foot)
+
+w._tm_on_page(TM_PAGE_1)
+check('threadmark page is saved once', len(w._saved_files) == 1, w._saved_files)
+check('every threadmark on the page is resolved',
+      set(w._tm_todo) == set(['102', '103']), w._tm_todo)
+check('threadmarks estimate narrows after a page', w._total_pages == 2, w._total_pages)
+check('threadmarks progress counts entries', w.progress.value() == 50, w.progress.value())
+check('next threadmark post is opened', tm_nav[-1].endswith('/post-102'), tm_nav)
+
+w._tm_target_retried = False
+w._tm_current_post = '102'
+w._tm_on_page(TM_PAGE_1)
+check('missing threadmark post is retried once',
+      'retrying' in w.status_label.text(), w.status_label.text())
+w._tm_on_page(TM_PAGE_1)
+check('missing threadmark post is given up after the retry',
+      '102' not in w._tm_todo, w._tm_todo)
+
+w._tm_on_page(TM_PAGE_3)
+check('threadmarks run finalizes when every entry is found', bool(finalized), finalized)
+check('threadmarks run never requests a whole thread page', requested == [], requested)
+
+fresh_tm()
+w._page_html = RL
+w._on_got_tm_page()
+check('threadmarks run handles a rate limit',
+      'Rate limited' in w.status_label.text(), w.status_label.text())
+
+# The built file keeps only threadmarked posts and counts the saved pages.
+import tempfile
+import shutil
+fin_dir = tempfile.mkdtemp(prefix='guards_fin_')
+p1 = os.path.join(fin_dir, 'p1.html')
+p2 = os.path.join(fin_dir, 'p2.html')
+with open(p1, 'w', encoding='utf-8') as f:
+    f.write(TM_THREAD)
+with open(p2, 'w', encoding='utf-8') as f:
+    f.write(MENTIONS_CF)
+w._reset_archive_state()
+w._tm_mode = True
+w._thread_title = 'Some Thread'
+w._base_url_str = 'https://f.example/threads/some-thread.12345/'
+w._saved_files = [(1, p1), (2, p2)]
+w.chk_tm_only.setChecked(True)
+w.__dict__.pop('_finalize_archive', None)  # undo the save-path test stub
+exported = {}
+w._export_archive = lambda html_out, posts, fmts, base_path: exported.update(
+    {'html': html_out, 'posts': posts, 'fmts': fmts, 'base': base_path})
+_orig_dialog = archiver.QFileDialog.getSaveFileName
+archiver.QFileDialog.getSaveFileName = lambda *a, **k: (os.path.join(fin_dir, 'out.htm'), '')
+try:
+    w._finalize_archive()
+finally:
+    archiver.QFileDialog.getSaveFileName = _orig_dialog
+    w.chk_tm_only.setChecked(False)
+check('final archive keeps only threadmarked posts',
+      [p['id'] for p in exported.get('posts', [])] == ['post-1'], exported.get('posts'))
+check('final archive reports the saved pages',
+      'Pages: 2' in exported.get('html', ''), exported.get('html', '')[:400])
+check('final archive reports the kept posts',
+      'Posts: 1' in exported.get('html', ''))
+shutil.rmtree(fin_dir, ignore_errors=True)
+
 # ---------------------------------------------------------------- epub export
 import tempfile
 import zipfile

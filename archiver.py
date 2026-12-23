@@ -459,7 +459,7 @@ Data scraping is bad. But AO3 going down also proves the necessity of readers be
 First release.
 
 1.1 
-Added threadmark functionality to filter between All - Threadmarks - Sidestory - Media - Informational - etc. 
+Added threadmark functionality to filter between All - Threadmarks - Sidestory - Media - Informational - etc. Threadmarks only reads the threadmarks index and downloads just the pages that hold threadmarked posts. 
 Added font selector
 Added bright and dark modes
 --------------------'''
@@ -568,6 +568,77 @@ def thread_title_from_html(html):
     if t:
         return re.sub(r'\s*[-|]\s*.*$', '', t.get_text(strip=True))
     return 'Thread'
+
+
+# A link to a post: /post-<id>, #post-<id> or the /posts/<id>/ route.
+POST_LINK_RE = re.compile(r'(?:/post-|#post-|/posts/)(\d+)')
+# A threadmarks index page or category tab: .../threadmarks[...].
+TM_INDEX_RE = re.compile(r'/threadmarks(?:/|$)', re.I)
+
+
+def post_id_of(value):
+    """Numeric post id from 'post-123', '123' or a post URL. '' when absent."""
+    m = re.search(r'(\d+)', str(value or ''))
+    return m.group(1) if m else ''
+
+
+def threadmarks_index_url(thread_root):
+    """.../threads/<slug>.<id>/ -> .../threads/<slug>.<id>/threadmarks/"""
+    u = urlparse(thread_root or '')
+    path = re.sub(r'/page-\d+/?$', '', u.path).rstrip('/')
+    if not path:
+        return ''
+    return urlunparse((u.scheme, u.netloc, path + '/threadmarks/', '', '', ''))
+
+
+def parse_threadmarks_index(html, page_url):
+    """Entries and further index urls from one threadmarks index page.
+
+    Entries are (post id, post url). The run tracks post ids, so a threadmark
+    listed twice (category tabs, overlapping index pages) is downloaded once."""
+    soup = BeautifulSoup(html, 'html.parser')
+    key_m = re.match(r'^/threads/([^/]+)', urlparse(page_url).path or '')
+    thread_key = key_m.group(1) if key_m else ''
+    entries = []
+    seen = set()
+    index_urls = []
+    index_seen = set()
+
+    def same_thread(u):
+        m = re.match(r'^/threads/([^/]+)', u.path or '')
+        return not (m and thread_key and m.group(1) != thread_key)
+
+    def add_index_url(raw):
+        u = urlparse(urljoin(page_url, raw))
+        if not TM_INDEX_RE.search(u.path) or not same_thread(u):
+            return
+        key = urlunparse((u.scheme, u.netloc, u.path, u.params, u.query, ''))
+        if key not in index_seen:
+            index_seen.add(key)
+            index_urls.append(key)
+
+    for a in soup.select('a[href]'):
+        href = a.get('href') or ''
+        m = POST_LINK_RE.search(href)
+        if m:
+            if not same_thread(urlparse(href)):
+                continue  # a post link from another thread (sidebar widget)
+            pid = m.group(1)
+            if pid not in seen:
+                seen.add(pid)
+                # A bare #post-<id> link is not a page: use the post route.
+                target = href if urlparse(href).path else '/posts/%s/' % pid
+                entries.append((pid, urljoin(page_url, target)))
+            continue
+        add_index_url(href)
+    for opt in soup.select('option[value]'):
+        add_index_url(opt.get('value') or '')
+    return {'entries': entries, 'index_urls': index_urls}
+
+
+def filter_threadmarked(posts):
+    """Threadmarks only: keep posts that carry a threadmark category."""
+    return [p for p in posts if (p.get('threadmark') or '').strip()]
 
 
 # Cloudflare / interstitial detection. A blocked page is never counted as a page.
@@ -1290,6 +1361,18 @@ class ArchiverWindow(QMainWindow):
         self._paused = False          # paused on a challenge / block page
         self._pause_page = 0
         self._pause_reason = ''
+        # Threadmarks-only run state
+        self._tm_mode = False
+        self._tm_phase = ''
+        self._tm_index_queue = []
+        self._tm_index_seen = set()
+        self._tm_entries = {}
+        self._tm_todo = {}
+        self._tm_total = 0
+        self._tm_seen_post_ids = set()
+        self._tm_current_post = ''
+        self._tm_current_url = ''
+        self._tm_target_retried = False
         self._watchdog = QTimer(self)
         self._watchdog.setSingleShot(True)
         self._watchdog.timeout.connect(self._on_watchdog_timeout)
@@ -1325,6 +1408,18 @@ class ArchiverWindow(QMainWindow):
         self._pause_page = 0
         self._pause_reason = ''
         self._pending_archive = False
+        # Threadmarks-only run state.
+        self._tm_mode = False        # include filter is Threadmarks only
+        self._tm_phase = ''          # 'index' or 'page'
+        self._tm_index_queue = []    # threadmarks index pages left to read
+        self._tm_index_seen = set()  # index / category urls already queued
+        self._tm_entries = {}        # post id -> post url (all threadmarks)
+        self._tm_todo = {}           # post id -> post url (not located yet)
+        self._tm_total = 0           # threadmark entries found
+        self._tm_seen_post_ids = set()  # posts of captured pages (dupe guard)
+        self._tm_current_post = ''   # post the current navigation is for
+        self._tm_current_url = ''    # url being loaded (retry / resume)
+        self._tm_target_retried = False
         self.btn_resume.setEnabled(False)
         self._set_estimate(None, None)
         self._page_html = None
@@ -1406,6 +1501,7 @@ class ArchiverWindow(QMainWindow):
         self.status_label.clear()
         self.progress.setVisible(False)
         self.progress.setValue(0)
+        self._tm_mode = False
         self._set_estimate(None, None)
         self.btn_resume.setEnabled(False)
         self._paused = False
@@ -1414,16 +1510,21 @@ class ArchiverWindow(QMainWindow):
         """Footer estimate: EST: x Pages = y."""
         p = '--' if not pages else str(pages)
         m = '--' if value is None else str(value)
+        what = 'Threadmarks' if getattr(self, '_tm_mode', False) else 'Thread'
         self.info_label.setText(
-            'Thread downloading EST: %s Pages = %s mins. Saving PDF or EPUB may be '
-            'slower than HTML repacking.' % (p, m))
+            '%s downloading EST: %s Pages = %s. Saving PDF or EPUB may be '
+            'slower than HTML repacking.' % (what, p, m))
 
     def _estimate_seconds(self):
         """Estimated total seconds for the run, from the measured page cycles."""
         total = self._total_pages
         if not total:
             return None
-        done = max(len(self._saved_files), len(self._page_cycles))
+        if self._tm_mode:
+            # Index pages are already counted in the measured cycles.
+            done = len(self._saved_files)
+        else:
+            done = max(len(self._saved_files), len(self._page_cycles))
         if self._page_cycles:
             avg = sum(self._page_cycles) / len(self._page_cycles)
         elif self._load_duration:
@@ -1666,7 +1767,7 @@ class ArchiverWindow(QMainWindow):
         content_layout.addWidget(self.browser_container, 1)
         
         # Info bar
-        self.info_label = QLabel('Thread downloading EST: -- Pages = -- mins. Saving PDF or EPUB may be slower than HTML repacking.')
+        self.info_label = QLabel('Thread downloading EST: -- Pages = --. Saving PDF or EPUB may be slower than HTML repacking.')
         self.info_label.setStyleSheet('color:%s; font:8pt Tahoma; padding: 6px 8px;' % _COLORS['dim_text'])
         content_layout.addWidget(self.info_label)
         
@@ -1802,6 +1903,13 @@ class ArchiverWindow(QMainWindow):
         # If URL changed, re-open it and wait for load, then start archive
         if self.browser is None:
             self._create_browser()
+
+        # Threadmarks only: read the threadmarks index first and visit only
+        # the pages that hold threadmarked posts.
+        if self.chk_tm_only.isChecked():
+            self._start_tm_run(url)
+            return
+
         current_url = self.browser.url().toString()
         current_root, current_page = thread_url_from_browser(current_url)
         if current_root != url or current_page != 1:
@@ -2001,8 +2109,220 @@ class ArchiverWindow(QMainWindow):
             return
         self._request_page(page_num, token)
 
+    # ------------------------------------------------------- threadmarks only
+    def _start_tm_run(self, url):
+        """Threadmarks only: read the index, then visit only its pages."""
+        self._reset_archive_state()
+        self._tm_mode = True
+        self._base_url_str = url
+        self._tm_phase = 'index'
+        first = threadmarks_index_url(url)
+        self._tm_index_queue = [first]
+        self._tm_index_seen = set([first])
+        self.progress.setVisible(True)
+        self.progress.setValue(0)
+        self.set_status('Loading threadmarks index...')
+        self._tm_navigate(first)
+
+    def _tm_navigate(self, url):
+        """Load one threadmarks index or post page under the run guards."""
+        self._tm_current_url = url
+        self._page_started_at = time.monotonic()
+        self._watchdog.start(PAGE_TIMEOUT_MS)
+        self.browser.setUrl(QUrl(url))
+
+    def _tm_measure(self):
+        if self._page_started_at is not None:
+            self._page_cycles.append(time.monotonic() - self._page_started_at)
+            self._page_started_at = None
+
+    def _tm_estimate(self):
+        """Pages the threadmarks run needs, from the entries/page seen so far."""
+        done_pages = len(self._saved_files)
+        resolved = self._tm_total - len(self._tm_todo)
+        if done_pages and resolved:
+            est = (self._tm_total * done_pages + resolved - 1) // resolved
+            est = max(done_pages, est)
+        else:
+            est = max(1, self._tm_total)  # nothing measured: one entry per page
+        self._total_pages = est
+        self._update_estimate()
+
+    def _tm_on_index(self, html):
+        self._tm_measure()
+        if not self._thread_title:
+            self._thread_title = thread_title_from_html(html)
+        parsed = parse_threadmarks_index(html, self._tm_current_url)
+        for pid, url in parsed['entries']:
+            if pid not in self._tm_entries:
+                self._tm_entries[pid] = url
+                self._tm_todo[pid] = url
+        for url in parsed['index_urls']:
+            if url not in self._tm_index_seen:
+                self._tm_index_seen.add(url)
+                self._tm_index_queue.append(url)
+        if self._tm_index_queue:
+            nxt = self._tm_index_queue.pop(0)
+            self.set_status('Reading threadmarks index... %d entries' % len(self._tm_entries))
+            self._tm_navigate(nxt)
+            return
+        self._tm_total = len(self._tm_entries)
+        if not self._tm_total:
+            self.set_status('No threadmarks found in this thread - use ALL to archive it.', 'err')
+            self.progress.setVisible(False)
+            self._cleanup_capture()
+            return
+        self._page_attempts = 0
+        self._tm_estimate()
+        if self._total_pages >= LONG_RUN_PAGES:
+            reply = QMessageBox.question(
+                self, 'Long thread',
+                'Threadmarks: %d entries - est. %d pages - est. %s - continue?'
+                % (self._tm_total, self._total_pages, self._estimate_label()),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if reply != QMessageBox.StandardButton.Yes:
+                self._abort_run('Cancelled.')
+                return
+        self._tm_next()
+
+    def _tm_next(self):
+        if not self._tm_todo:
+            self._finalize_archive()
+            return
+        pid, url = next(iter(self._tm_todo.items()))
+        self._tm_current_post = pid
+        self._tm_target_retried = False
+        self._tm_phase = 'page'
+        self._tm_navigate(url)
+
+    def _tm_on_page(self, html):
+        self._tm_measure()
+        self._page_attempts = 0
+        if self._slow_pages > 0:
+            self._slow_pages -= 1
+        posts = extract_posts_from_html(html, self._base_url_str)
+        page_ids = set(filter(None, (post_id_of(p.get('id')) for p in posts)))
+        hits = set(self._tm_todo) & page_ids
+        if not hits or (page_ids and page_ids <= self._tm_seen_post_ids):
+            # The server returned a page that does not hold the threadmarked
+            # post we asked for. One retry, then that entry is given up.
+            if not self._tm_target_retried:
+                self._tm_target_retried = True
+                self.set_status('Threadmark post not found on the page - retrying...')
+                token = self._run_token
+                QTimer.singleShot(RETRY_BACKOFF_MS[0], lambda t=token: self._retry_tm(t))
+                return
+            for pid in (hits | set([self._tm_current_post])):
+                self._tm_todo.pop(pid, None)
+            self._tm_estimate()
+            self._tm_next()
+            return
+        path = os.path.join(self._temp_dir, 'tm_%03d.html' % (len(self._saved_files) + 1))
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(html)
+        self._saved_files.append((len(self._saved_files) + 1, path))
+        self._tm_seen_post_ids |= page_ids
+        for pid in hits:
+            self._tm_todo.pop(pid, None)
+        resolved = self._tm_total - len(self._tm_todo)
+        self.progress.setValue(int(resolved / max(self._tm_total, 1) * 100))
+        self._tm_estimate()
+        self.set_status('Saved threadmark page %d - %d/%d threadmarks'
+                        % (len(self._saved_files), resolved, self._tm_total))
+        self._tm_next()
+
+    def _on_got_tm_page(self, token=None):
+        """HTML of the current threadmarks index or threadmarked post page."""
+        try:
+            if token is not None and token != self._run_token:
+                return
+            html = self._page_html
+            if not html or len(html) < 100:
+                self._handle_tm_failure('Empty HTML')
+                return
+            info = inspect_page(html)
+            if info.get('rate_limited'):
+                self._handle_tm_failure('Rate limited (%s)' % (info.get('marker') or 'rate limit'),
+                                        rate_limited=True, retry_after=info.get('retry_after'))
+                return
+            if info['challenge']:
+                if not self._regrab_attempted:
+                    self._regrab_attempted = True
+                    self.set_status('Page looks blocked - re-checking...')
+                    token = self._run_token
+                    QTimer.singleShot(2000, lambda t=token: self._get_page_html(self._on_got_tm_page, t))
+                    return
+                self._regrab_attempted = False
+                self._handle_tm_failure('Cloudflare challenge (%s)' % (info.get('marker') or 'challenge'))
+                return
+            self._regrab_attempted = False
+            if self._tm_phase == 'index':
+                root, page = thread_url_from_browser(
+                    self.browser.url().toString() if self.browser is not None else '')
+                if root and info['posts'] > 0:
+                    # A threadmarks url that redirects to the thread itself.
+                    self._tm_fallback()
+                    return
+                self._tm_on_index(html)
+                return
+            if info['posts'] <= 0:
+                self._handle_tm_failure('No posts')
+                return
+            self._tm_on_page(html)
+        except Exception as exc:
+            self.set_status('Threadmarks error: %s' % exc, 'err')
+
+    def _tm_fallback(self):
+        """Threadmarks index unavailable: run the whole thread, keep the filter."""
+        self._tm_mode = False
+        self._tm_phase = ''
+        self._pending_archive = True
+        self._page_started_at = time.monotonic()
+        self.set_status('Threadmarks index unavailable - downloading the whole thread, then keeping threadmarks...', 'err')
+        self.browser.setUrl(QUrl(self._base_url_str))
+
+    def _handle_tm_failure(self, reason, load_failure=False, rate_limited=False,
+                           retry_after=None):
+        """A threadmarks index / post page failed. Same policy as thread pages."""
+        self._watchdog.stop()
+        self._page_started_at = None
+        limit = LOAD_ATTEMPTS if load_failure else CONTENT_ATTEMPTS
+        self._page_attempts += 1
+        if self._page_attempts < limit:
+            if rate_limited:
+                backoff = RATE_LIMIT_BACKOFF_MS[min(self._page_attempts - 1, len(RATE_LIMIT_BACKOFF_MS) - 1)]
+                if retry_after:
+                    backoff = max(backoff, int(retry_after) * 1000)
+                self._slow_pages = RATE_LIMIT_DELAY_PAGES
+            else:
+                backoff = RETRY_BACKOFF_MS[min(self._page_attempts - 1, len(RETRY_BACKOFF_MS) - 1)]
+            self.set_status('%s on threadmarks - retry %d/%d in %d s'
+                            % (reason, self._page_attempts, limit - 1, backoff // 1000), 'err')
+            token = self._run_token
+            QTimer.singleShot(backoff, lambda t=token: self._retry_tm(t))
+            return
+        if load_failure:
+            self._abort_run('%s on threadmarks - archive stopped' % reason, keep_partial=True)
+            return
+        self._paused = True
+        self._pause_reason = reason
+        self.btn_resume.setEnabled(True)
+        self.set_status('%s on threadmarks - solve it in the browser window, then [RESUME]'
+                        % reason, 'err')
+
+    def _retry_tm(self, token=None):
+        if token is not None and token != self._run_token:
+            return
+        if self._paused:
+            return
+        self._tm_navigate(self._tm_current_url)
+
     def _on_watchdog_timeout(self):
         if self._paused:
+            return
+        if self._tm_mode:
+            self._handle_tm_failure('Load timeout', load_failure=True)
             return
         page = self._current_page
         if page <= 0 or page > self._total_pages:
@@ -2018,8 +2338,12 @@ class ArchiverWindow(QMainWindow):
         self._pause_reason = ''
         self._page_attempts = 0
         self.btn_resume.setEnabled(False)
-        self.set_status('Resuming page %d ...' % self._current_page)
         token = self._run_token
+        if self._tm_mode:
+            self.set_status('Resuming threadmarks ...')
+            self._tm_navigate(self._tm_current_url)
+            return
+        self.set_status('Resuming page %d ...' % self._current_page)
         self._request_page(self._current_page, token)
 
     def _abort_run(self, reason, keep_partial=False):
@@ -2057,6 +2381,16 @@ class ArchiverWindow(QMainWindow):
 
         if self._paused:
             # Paused: never capture whatever the user browses to.
+            return
+
+        if self._tm_mode:
+            if not ok:
+                self._page_started_at = None
+                self._handle_tm_failure('Load failed', load_failure=True)
+                return
+            delay = self._next_delay()
+            token = self._run_token
+            QTimer.singleShot(delay, lambda t=token: self._get_page_html(self._on_got_tm_page, t))
             return
 
         if not ok:
@@ -2110,8 +2444,9 @@ class ArchiverWindow(QMainWindow):
                 posts.extend(extract_posts_from_html(html, base_str))
 
             # Optional filter: threadmarked posts only.
-            if getattr(self, 'chk_tm_only', None) is not None and self.chk_tm_only.isChecked():
-                posts = [p for p in posts if (p.get('threadmark') or '').strip()]
+            tm_only = getattr(self, 'chk_tm_only', None)
+            if tm_only is not None and tm_only.isChecked():
+                posts = filter_threadmarked(posts)
 
             if not posts:
                 self.set_status('No posts found in any saved page.', 'err')
