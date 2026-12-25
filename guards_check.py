@@ -328,14 +328,15 @@ check('trimmed archiver file keeps the Bluepencil heading',
 check('sequential downloader file has no name',
       heading_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe') == 'XENFORO THREAD SEQUENTIAL DOWNLOADER',
       heading_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe'))
-check('archiver window title is v.1.2',
-      title_for(r'C:\00 SOURCE\xenoforo-thread-archiver.exe') == 'XenForo Thread Archiver v.1.2',
+check('archiver window title is v.1.3',
+      title_for(r'C:\00 SOURCE\xenoforo-thread-archiver.exe') == 'XenForo Thread Archiver v.1.3',
       title_for(r'C:\00 SOURCE\xenoforo-thread-archiver.exe'))
-check('sequential downloader window title is v.1.2',
-      title_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe') == 'XenForo Thread Sequential Downloader v.1.2',
+check('sequential downloader window title is v.1.3',
+      title_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe') == 'XenForo Thread Sequential Downloader v.1.3',
       title_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe'))
-check('changelog exists and lists 1.2',
-      '1.2' in archiver.CHANGELOG and '1.1' in archiver.CHANGELOG and '1.0' in archiver.CHANGELOG,
+check('changelog exists and lists 1.3',
+      '1.3' in archiver.CHANGELOG and '1.2' in archiver.CHANGELOG
+      and '1.1' in archiver.CHANGELOG and '1.0' in archiver.CHANGELOG,
       archiver.CHANGELOG.splitlines()[:3])
 
 # ------------------------------------------------------- thread url detection
@@ -506,6 +507,34 @@ check('threadmarks category tabs are followed',
       'https://f.example/threads/some-thread.12345/threadmarks?category_id=2' in _idx['index_urls'],
       _idx['index_urls'])
 
+TM_INDEX_REAL = ('<html><head>'
+                 '<link rel="next" href="/threads/some-thread.12345/threadmarks?per_page=25&amp;page=2"></head><body>'
+                 '<a href="/threads/some-thread.12345/page-7#post-289369">Chapter 1</a>'
+                 '<a href="/threads/some-thread.12345/page-7#post-289370">Chapter 2</a>'
+                 '<a href="/threads/some-thread.12345/page-9#post-291308">Chapter 3</a>'
+                 '<a href="/whats-new/threadmarks/">What\'s new</a>'
+                 '<a href="https://other.example/threads/some-thread.12345/page-2#post-1">Offsite</a>'
+                 '<a href="/threads/other-thread.999/threadmarks?page=2">Other thread</a>'
+                 '<a href="/threads/some-thread.12345/threadmarks?hide_wrapper=1&amp;threadmark_category=2">Wrapped</a>'
+                 '</body></html>')
+_real = archiver.parse_threadmarks_index(
+    TM_INDEX_REAL, 'https://f.example/threads/some-thread.12345/threadmarks')
+check('real threadmark entries are collected across duplicate pages',
+      [p for p, u in _real['entries']] == ['289369', '289370', '291308'], _real['entries'])
+check('threadmark entry fragments are stripped',
+      all('#' not in u for p, u in _real['entries'])
+      and _real['entries'][0][1] == 'https://f.example/threads/some-thread.12345/page-7',
+      _real['entries'])
+check('global whats-new threadmarks feed is ignored',
+      all('/whats-new/' not in u for u in _real['index_urls']), _real['index_urls'])
+check('other hosts and threads are not followed as threadmark index',
+      all('other.example' not in u and 'other-thread.999' not in u for u in _real['index_urls']),
+      _real['index_urls'])
+check('hide_wrapper threadmarks links are ignored',
+      all('hide_wrapper' not in u for u in _real['index_urls']), _real['index_urls'])
+check('threadmarks rel=next pagination is followed',
+      any('page=2' in u and 'per_page=25' in u for u in _real['index_urls']), _real['index_urls'])
+
 # --------------------------------------------------------- threadmarks only run
 check('threadmarks only filter keeps marked posts',
       [p['id'] for p in archiver.filter_threadmarked(_tm)] == ['post-1'],
@@ -544,6 +573,7 @@ w._tm_navigate = lambda url: tm_nav.append(url)
 fresh_tm()
 w._tm_on_index(TM_INDEX_1)
 check('threadmarks run reads the index', len(w._tm_entries) == 3, w._tm_entries)
+check('successful index load resets the retry count', w._page_attempts == 0, w._page_attempts)
 check('threadmarks run follows index pagination',
       bool(tm_nav) and tm_nav[-1].endswith('/threadmarks/page-2'), tm_nav)
 w._tm_on_index(TM_INDEX_2)
@@ -576,10 +606,46 @@ check('threadmarks run finalizes when every entry is found', bool(finalized), fi
 check('threadmarks run never requests a whole thread page', requested == [], requested)
 
 fresh_tm()
+w._page_attempts = 1
+w._tm_on_index(TM_INDEX_1)
+check('index load resets a prior failed retry even with more index pages',
+      w._page_attempts == 0, w._page_attempts)
+
+fresh_tm()
 w._page_html = RL
 w._on_got_tm_page()
 check('threadmarks run handles a rate limit',
       'Rate limited' in w.status_label.text(), w.status_label.text())
+
+# An unrecoverable page load must fall back to the whole thread, not abort.
+class _FakeTmBrowser:
+    def __init__(self):
+        self.current = ''
+        self.urls = []
+    def setUrl(self, qurl):
+        self.current = qurl.toString()
+        self.urls.append(self.current)
+    def url(self):
+        return QUrl(self.current or 'about:blank')
+
+fresh_tm()
+w._tm_mode = True
+w._tm_phase = 'index'
+w._page_attempts = archiver.LOAD_ATTEMPTS - 1
+_old_browser = w.browser
+_fake_browser = _FakeTmBrowser()
+w.browser = _fake_browser
+try:
+    w._handle_tm_failure('Load failed', load_failure=True)
+finally:
+    w.browser = _old_browser
+check('threadmarks load failure falls back instead of aborting',
+      w._tm_mode is False and w._pending_archive is True
+      and not finalized and _fake_browser.urls == [w._base_url_str],
+      (w._tm_mode, w._pending_archive, finalized, _fake_browser.urls))
+check('threadmarks fallback status says it keeps threadmarks',
+      'downloading the whole thread' in w.status_label.text()
+      and 'keeping threadmarks' in w.status_label.text(), w.status_label.text())
 
 # The built file keeps only threadmarked posts and counts the saved pages.
 import tempfile

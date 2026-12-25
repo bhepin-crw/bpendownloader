@@ -12,7 +12,7 @@ import sys
 import time
 import datetime
 import threading
-from urllib.parse import urlparse, urlunparse, parse_qs, urljoin
+from urllib.parse import urlparse, urlunparse, parse_qs, parse_qsl, urlencode, urljoin
 import tempfile
 import shutil
 import io
@@ -56,7 +56,7 @@ from bs4 import BeautifulSoup
 PAGE_CEILING = 5000
 
 # App version, shown in the archived footer.
-APP_VERSION = '1.2'
+APP_VERSION = '1.3'
 
 # Random pause between pages (ms). One value is drawn per page.
 DELAY_MIN_MS = 1500
@@ -448,8 +448,8 @@ def app_heading():
 def app_window_title():
     """Window title and title bar caption. Follows the same file name rule."""
     if is_sequential_build():
-        return 'XenForo Thread Sequential Downloader v.1.2'
-    return 'XenForo Thread Archiver v.1.2'
+        return 'XenForo Thread Sequential Downloader v.1.3'
+    return 'XenForo Thread Archiver v.1.3'
 
 
 CHANGELOG = '''--------------------
@@ -465,6 +465,9 @@ Added bright and dark modes
 
 1.2
 Threadmarks only now reads the threadmarks index and downloads just the pages that hold threadmarked posts, with a threadmark page/time estimate.
+
+1.3
+Fixed threadmarks-only runs stopping on a failed page load. They now retry, then fall back to downloading the whole thread and keeping only threadmarked posts. Also ignores foreign/global threadmark index links, strips post fragments from page links, follows rel=next pagination, and resets retry counts on successful index pages.
 --------------------'''
 
 
@@ -594,46 +597,109 @@ def threadmarks_index_url(thread_root):
     return urlunparse((u.scheme, u.netloc, path + '/threadmarks/', '', '', ''))
 
 
+def _tm_thread_key(path):
+    """'<slug>.<id>' from a /threads/<slug>.<id>/... path, '' otherwise."""
+    m = re.match(r'^/threads/([^/]+)(?:/|$)', path or '')
+    return m.group(1) if m else ''
+
+
+def _tm_index_key(url):
+    """Canonical same-thread threadmarks index URL ('' if not one).
+
+    Keeps category and page query parameters, drops fragments and wrapper
+    fragments, and normalizes a trailing slash so each index page is visited
+    once."""
+    u = urlparse(url or '')
+    if not u.scheme or not u.netloc:
+        return ''
+    if not re.match(r'^/threads/[^/]+/threadmarks(?:/page-\d+)?/?$', u.path, re.I):
+        return ''
+    qsl = [(k, v) for k, v in parse_qsl(u.query, keep_blank_values=True)
+           if k.lower() not in ('hide_wrapper', 'wrapper')]
+    qsl.sort()
+    path = u.path.rstrip('/')
+    return urlunparse((u.scheme, u.netloc, path, '', urlencode(qsl), ''))
+
+
+def _tm_same_thread(url, page_url, thread_key):
+    """True when url is on the same host/thread as the index page."""
+    try:
+        u = urlparse(url)
+        p = urlparse(page_url)
+    except ValueError:
+        return False
+    if u.netloc.lower() != p.netloc.lower():
+        return False
+    key = _tm_thread_key(u.path)
+    if thread_key:
+        return not key or key == thread_key
+    return True
+
+
 def parse_threadmarks_index(html, page_url):
     """Entries and further index urls from one threadmarks index page.
 
     Entries are (post id, post url). The run tracks post ids, so a threadmark
-    listed twice (category tabs, overlapping index pages) is downloaded once."""
+    listed twice (category tabs, overlapping index pages) is downloaded once.
+    Only this thread's own threadmarks index links are followed; the global
+    /whats-new/threadmarks/ feed and other threads are ignored."""
     soup = BeautifulSoup(html, 'html.parser')
-    key_m = re.match(r'^/threads/([^/]+)', urlparse(page_url).path or '')
-    thread_key = key_m.group(1) if key_m else ''
+    page_u = urlparse(page_url)
+    thread_key = _tm_thread_key(page_u.path)
     entries = []
     seen = set()
     index_urls = []
     index_seen = set()
-
-    def same_thread(u):
-        m = re.match(r'^/threads/([^/]+)', u.path or '')
-        return not (m and thread_key and m.group(1) != thread_key)
+    own_index = _tm_index_key(page_url)
+    if own_index:
+        index_seen.add(own_index)
 
     def add_index_url(raw):
-        u = urlparse(urljoin(page_url, raw))
-        if not TM_INDEX_RE.search(u.path) or not same_thread(u):
+        if not raw:
             return
-        key = urlunparse((u.scheme, u.netloc, u.path, u.params, u.query, ''))
-        if key not in index_seen:
-            index_seen.add(key)
-            index_urls.append(key)
+        try:
+            joined = urljoin(page_url, raw)
+        except ValueError:
+            return
+        key = _tm_index_key(joined)
+        if not key or key in index_seen:
+            return
+        if not _tm_same_thread(key, page_url, thread_key):
+            return
+        # The path must be this exact thread's threadmarks route.
+        if thread_key and _tm_thread_key(urlparse(key).path) != thread_key:
+            return
+        index_seen.add(key)
+        index_urls.append(key)
 
     for a in soup.select('a[href]'):
         href = a.get('href') or ''
         m = POST_LINK_RE.search(href)
         if m:
-            if not same_thread(urlparse(href)):
-                continue  # a post link from another thread (sidebar widget)
+            try:
+                target_url = urljoin(page_url, href)
+            except ValueError:
+                continue
+            if not _tm_same_thread(target_url, page_url, thread_key):
+                continue
             pid = m.group(1)
-            if pid not in seen:
-                seen.add(pid)
+            if pid in seen:
+                continue
+            href_path = urlparse(href).path
+            if href_path:
+                target = urlparse(target_url)._replace(fragment='')
+                target = urlunparse(target)
+            else:
                 # A bare #post-<id> link is not a page: use the post route.
-                target = href if urlparse(href).path else '/posts/%s/' % pid
-                entries.append((pid, urljoin(page_url, target)))
+                target = urljoin(page_url, '/posts/%s/' % pid)
+            seen.add(pid)
+            entries.append((pid, target))
             continue
         add_index_url(href)
+    for link in soup.select('link[href]'):
+        rel = [r.lower() for r in (link.get('rel') or [])]
+        if 'next' in rel:
+            add_index_url(link.get('href') or '')
     for opt in soup.select('option[value]'):
         add_index_url(opt.get('value') or '')
     return {'entries': entries, 'index_urls': index_urls}
@@ -1375,6 +1441,7 @@ class ArchiverWindow(QMainWindow):
         self._tm_seen_post_ids = set()
         self._tm_current_post = ''
         self._tm_current_url = ''
+        self._tm_page_pids = []
         self._tm_target_retried = False
         self._watchdog = QTimer(self)
         self._watchdog.setSingleShot(True)
@@ -1422,6 +1489,7 @@ class ArchiverWindow(QMainWindow):
         self._tm_seen_post_ids = set()  # posts of captured pages (dupe guard)
         self._tm_current_post = ''   # post the current navigation is for
         self._tm_current_url = ''    # url being loaded (retry / resume)
+        self._tm_page_pids = []      # posts expected on the current page
         self._tm_target_retried = False
         self.btn_resume.setEnabled(False)
         self._set_estimate(None, None)
@@ -2119,7 +2187,7 @@ class ArchiverWindow(QMainWindow):
         self._tm_mode = True
         self._base_url_str = url
         self._tm_phase = 'index'
-        first = threadmarks_index_url(url)
+        first = _tm_index_key(threadmarks_index_url(url)) or threadmarks_index_url(url)
         self._tm_index_queue = [first]
         self._tm_index_seen = set([first])
         self.progress.setVisible(True)
@@ -2153,6 +2221,10 @@ class ArchiverWindow(QMainWindow):
 
     def _tm_on_index(self, html):
         self._tm_measure()
+        self._page_attempts = 0
+        self._regrab_attempted = False
+        if self._slow_pages > 0:
+            self._slow_pages -= 1
         if not self._thread_title:
             self._thread_title = thread_title_from_html(html)
         parsed = parse_threadmarks_index(html, self._tm_current_url)
@@ -2161,9 +2233,10 @@ class ArchiverWindow(QMainWindow):
                 self._tm_entries[pid] = url
                 self._tm_todo[pid] = url
         for url in parsed['index_urls']:
-            if url not in self._tm_index_seen:
-                self._tm_index_seen.add(url)
-                self._tm_index_queue.append(url)
+            key = _tm_index_key(url) or url
+            if key not in self._tm_index_seen:
+                self._tm_index_seen.add(key)
+                self._tm_index_queue.append(key)
         if self._tm_index_queue:
             nxt = self._tm_index_queue.pop(0)
             self.set_status('Reading threadmarks index... %d entries' % len(self._tm_entries))
@@ -2194,10 +2267,14 @@ class ArchiverWindow(QMainWindow):
             self._finalize_archive()
             return
         pid, url = next(iter(self._tm_todo.items()))
+        page = urlunparse(urlparse(url)._replace(fragment=''))
+        # Every threadmark that points at the same page is resolved by one load.
+        self._tm_page_pids = [p for p, u in self._tm_todo.items()
+                              if urlunparse(urlparse(u)._replace(fragment='')) == page]
         self._tm_current_post = pid
         self._tm_target_retried = False
         self._tm_phase = 'page'
-        self._tm_navigate(url)
+        self._tm_navigate(page)
 
     def _tm_on_page(self, html):
         self._tm_measure()
@@ -2207,16 +2284,19 @@ class ArchiverWindow(QMainWindow):
         posts = extract_posts_from_html(html, self._base_url_str)
         page_ids = set(filter(None, (post_id_of(p.get('id')) for p in posts)))
         hits = set(self._tm_todo) & page_ids
-        if not hits or (page_ids and page_ids <= self._tm_seen_post_ids):
+        expected = (set(self._tm_page_pids)
+                    if self._tm_current_post in self._tm_page_pids
+                    else set([self._tm_current_post]))
+        if not hits:
             # The server returned a page that does not hold the threadmarked
-            # post we asked for. One retry, then that entry is given up.
+            # post we asked for. One retry, then those entries are given up.
             if not self._tm_target_retried:
                 self._tm_target_retried = True
                 self.set_status('Threadmark post not found on the page - retrying...')
                 token = self._run_token
                 QTimer.singleShot(RETRY_BACKOFF_MS[0], lambda t=token: self._retry_tm(t))
                 return
-            for pid in (hits | set([self._tm_current_post])):
+            for pid in (expected | set([self._tm_current_post])):
                 self._tm_todo.pop(pid, None)
             self._tm_estimate()
             self._tm_next()
@@ -2261,9 +2341,11 @@ class ArchiverWindow(QMainWindow):
                 return
             self._regrab_attempted = False
             if self._tm_phase == 'index':
-                root, page = thread_url_from_browser(
-                    self.browser.url().toString() if self.browser is not None else '')
-                if root and info['posts'] > 0:
+                browser_url = (self.browser.url().toString()
+                               if self.browser is not None else '')
+                root, page = thread_url_from_browser(browser_url)
+                if root and '/threadmarks' not in urlparse(browser_url).path.lower() \
+                        and info['posts'] > 0:
                     # A threadmarks url that redirects to the thread itself.
                     self._tm_fallback()
                     return
@@ -2277,12 +2359,15 @@ class ArchiverWindow(QMainWindow):
             self.set_status('Threadmarks error: %s' % exc, 'err')
 
     def _tm_fallback(self):
-        """Threadmarks index unavailable: run the whole thread, keep the filter."""
+        """Threadmarks path unavailable: run the whole thread, keep the filter."""
         self._tm_mode = False
         self._tm_phase = ''
+        self._tm_page_pids = []
+        self._page_attempts = 0
+        self._regrab_attempted = False
         self._pending_archive = True
         self._page_started_at = time.monotonic()
-        self.set_status('Threadmarks index unavailable - downloading the whole thread, then keeping threadmarks...', 'err')
+        self.set_status('Threadmarks unavailable - downloading the whole thread, then keeping threadmarks...', 'err')
         self.browser.setUrl(QUrl(self._base_url_str))
 
     def _handle_tm_failure(self, reason, load_failure=False, rate_limited=False,
@@ -2306,7 +2391,9 @@ class ArchiverWindow(QMainWindow):
             QTimer.singleShot(backoff, lambda t=token: self._retry_tm(t))
             return
         if load_failure:
-            self._abort_run('%s on threadmarks - archive stopped' % reason, keep_partial=True)
+            # Never throw the run away because one threadmarks page would not
+            # load: download the whole thread and let the filter keep marks.
+            self._tm_fallback()
             return
         self._paused = True
         self._pause_reason = reason
