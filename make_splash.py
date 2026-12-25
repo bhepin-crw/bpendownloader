@@ -71,7 +71,7 @@ def draw(c, path):
     w_status = d.textlength(status, font=sub_font)
     d.text(((W - w_status) / 2, 170), status, font=sub_font, fill=c['status'])
 
-    ver = 'version 1.1'
+    ver = 'version 1.2'
     w_ver = d.textlength(ver, font=small_font)
     d.text(((W - w_ver) / 2, H - 32), ver, font=small_font, fill=c['ver'])
 

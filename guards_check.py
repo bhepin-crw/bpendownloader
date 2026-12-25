@@ -328,14 +328,14 @@ check('trimmed archiver file keeps the Bluepencil heading',
 check('sequential downloader file has no name',
       heading_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe') == 'XENFORO THREAD SEQUENTIAL DOWNLOADER',
       heading_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe'))
-check('archiver window title is v.1.1',
-      title_for(r'C:\00 SOURCE\xenoforo-thread-archiver.exe') == 'XenForo Thread Archiver v.1.1',
+check('archiver window title is v.1.2',
+      title_for(r'C:\00 SOURCE\xenoforo-thread-archiver.exe') == 'XenForo Thread Archiver v.1.2',
       title_for(r'C:\00 SOURCE\xenoforo-thread-archiver.exe'))
-check('sequential downloader window title is v.1.1',
-      title_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe') == 'XenForo Thread Sequential Downloader v.1.1',
+check('sequential downloader window title is v.1.2',
+      title_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe') == 'XenForo Thread Sequential Downloader v.1.2',
       title_for(r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe'))
-check('changelog exists and lists 1.1',
-      '1.1' in archiver.CHANGELOG and '1.0' in archiver.CHANGELOG,
+check('changelog exists and lists 1.2',
+      '1.2' in archiver.CHANGELOG and '1.1' in archiver.CHANGELOG and '1.0' in archiver.CHANGELOG,
       archiver.CHANGELOG.splitlines()[:3])
 
 # ------------------------------------------------------- thread url detection

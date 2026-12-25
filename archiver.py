@@ -56,7 +56,7 @@ from bs4 import BeautifulSoup
 PAGE_CEILING = 5000
 
 # App version, shown in the archived footer.
-APP_VERSION = '1.1'
+APP_VERSION = '1.2'
 
 # Random pause between pages (ms). One value is drawn per page.
 DELAY_MIN_MS = 1500
@@ -448,8 +448,8 @@ def app_heading():
 def app_window_title():
     """Window title and title bar caption. Follows the same file name rule."""
     if is_sequential_build():
-        return 'XenForo Thread Sequential Downloader v.1.1'
-    return 'XenForo Thread Archiver v.1.1'
+        return 'XenForo Thread Sequential Downloader v.1.2'
+    return 'XenForo Thread Archiver v.1.2'
 
 
 CHANGELOG = '''--------------------
@@ -459,9 +459,12 @@ Data scraping is bad. But AO3 going down also proves the necessity of readers be
 First release.
 
 1.1 
-Added threadmark functionality to filter between All - Threadmarks - Sidestory - Media - Informational - etc. Threadmarks only reads the threadmarks index and downloads just the pages that hold threadmarked posts. 
+Added threadmark functionality to filter between All - Threadmarks - Sidestory - Media - Informational - etc. 
 Added font selector
 Added bright and dark modes
+
+1.2
+Threadmarks only now reads the threadmarks index and downloads just the pages that hold threadmarked posts, with a threadmark page/time estimate.
 --------------------'''
 
 
