@@ -1480,7 +1480,10 @@ class ArchiverWindow(QMainWindow):
         self._pending_archive = False
         # Threadmarks-only run state.
         self._tm_mode = False        # include filter is Threadmarks only
-        self._tm_phase = ''          # 'index' or 'page'
+        self._tm_phase = ''          # 'index', 'probe' or 'page'
+        self._tm_index_pages = 0     # threadmarks index pages loaded
+        self._tm_probe_url = ''      # thread page 1, loaded to read its page count
+        self._tm_thread_pages = 0    # thread page count from that probe
         self._tm_index_queue = []    # threadmarks index pages left to read
         self._tm_index_seen = set()  # index / category urls already queued
         self._tm_entries = {}        # post id -> post url (all threadmarks)
@@ -1591,17 +1594,21 @@ class ArchiverWindow(QMainWindow):
         total = self._total_pages
         if not total:
             return None
-        if self._tm_mode:
-            # Index pages are already counted in the measured cycles.
-            done = len(self._saved_files)
-        else:
-            done = max(len(self._saved_files), len(self._page_cycles))
         if self._page_cycles:
             avg = sum(self._page_cycles) / len(self._page_cycles)
         elif self._load_duration:
             avg = self._load_duration + DELAY_MID_MS / 1000.0 + 0.2
         else:
             avg = DEFAULT_PAGE_SECONDS
+        if self._tm_mode:
+            # Index loads and the probed page are already in the measured
+            # cycles; the rest are the threadmarked pages still to visit.
+            done = len(self._saved_files)
+            measured = sum(self._page_cycles)
+            if not self._page_cycles:
+                measured = self._tm_index_pages * avg
+            return measured + avg * max(total - done, 0)
+        done = max(len(self._saved_files), len(self._page_cycles))
         return sum(self._page_cycles) + avg * max(total - done, 0)
 
     def _estimate_label(self):
@@ -2211,16 +2218,21 @@ class ArchiverWindow(QMainWindow):
         """Pages the threadmarks run needs, from the entries/page seen so far."""
         done_pages = len(self._saved_files)
         resolved = self._tm_total - len(self._tm_todo)
+        est = None
         if done_pages and resolved:
             est = (self._tm_total * done_pages + resolved - 1) // resolved
             est = max(done_pages, est)
-        else:
+        if est is None:
             est = max(1, self._tm_total)  # nothing measured: one entry per page
-        self._total_pages = est
+        if self._tm_thread_pages:
+            # A threadmarked page cannot be outside the thread itself.
+            est = min(est, self._tm_thread_pages)
+        self._total_pages = max(1, est)
         self._update_estimate()
 
     def _tm_on_index(self, html):
         self._tm_measure()
+        self._tm_index_pages += 1
         self._page_attempts = 0
         self._regrab_attempted = False
         if self._slow_pages > 0:
@@ -2249,6 +2261,36 @@ class ArchiverWindow(QMainWindow):
             self._cleanup_capture()
             return
         self._page_attempts = 0
+        self._tm_phase = 'probe'
+        self._tm_probe_url = self._base_url_str
+        self.set_status('Reading thread page count...')
+        self._tm_navigate(self._tm_probe_url)
+
+    def _tm_on_probe(self, html):
+        """Thread page 1: read the thread's page count, keep the page if it
+        holds threadmarked posts, then confirm and start the post pages."""
+        self._tm_measure()
+        self._page_attempts = 0
+        self._regrab_attempted = False
+        if self._slow_pages > 0:
+            self._slow_pages -= 1
+        if not self._thread_title:
+            self._thread_title = thread_title_from_html(html)
+        self._tm_thread_pages = max(1, page_count_from_html(html, self._base_url_str))
+        posts = extract_posts_from_html(html, self._base_url_str)
+        page_ids = set(filter(None, (post_id_of(p.get('id')) for p in posts)))
+        hits = set(self._tm_todo) & page_ids
+        if hits:
+            path = os.path.join(self._temp_dir, 'tm_%03d.html' % (len(self._saved_files) + 1))
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(html)
+            self._saved_files.append((len(self._saved_files) + 1, path))
+            self._tm_seen_post_ids |= page_ids
+            for pid in hits:
+                self._tm_todo.pop(pid, None)
+            resolved = self._tm_total - len(self._tm_todo)
+            self.progress.setValue(int(resolved / max(self._tm_total, 1) * 100))
+        self._tm_phase = 'page'
         self._tm_estimate()
         if self._total_pages >= LONG_RUN_PAGES:
             reply = QMessageBox.question(
@@ -2353,6 +2395,9 @@ class ArchiverWindow(QMainWindow):
                 return
             if info['posts'] <= 0:
                 self._handle_tm_failure('No posts')
+                return
+            if self._tm_phase == 'probe':
+                self._tm_on_probe(html)
                 return
             self._tm_on_page(html)
         except Exception as exc:

@@ -554,6 +554,13 @@ TM_PAGE_1 = ('<html><head><title>Some Thread - XenForo</title></head><body>'
              + '</body></html>')
 TM_PAGE_3 = ('<html><head><title>Some Thread - XenForo</title></head><body>'
              + TM_POST.format(pid=103) + '</body></html>')
+TM_PROBE = ('<html><head><title>Some Thread - XenForo</title></head><body>'
+            '<div class="pageNav"><a class="pageNav-page" href="/threads/some-thread.12345/page-12">12</a></div>'
+            + TM_POST.format(pid=100) + TM_POST.format(pid=101) + POST.format(pid=200)
+            + '</body></html>')
+TM_PROBE_SHORT = ('<html><head><title>Some Thread - XenForo</title></head><body>'
+                  '<div class="pageNav"><a class="pageNav-page" href="/threads/some-thread.12345/page-2">2</a></div>'
+                  + POST.format(pid=200) + '</body></html>')
 
 tm_nav = []
 
@@ -578,22 +585,19 @@ check('threadmarks run follows index pagination',
       bool(tm_nav) and tm_nav[-1].endswith('/threadmarks/page-2'), tm_nav)
 w._tm_on_index(TM_INDEX_2)
 check('threadmarks run collects every index page', len(w._tm_entries) == 4, w._tm_entries)
-check('threadmarks run opens the first threadmark',
-      bool(tm_nav) and tm_nav[-1].endswith('/post-100'), tm_nav)
-foot = w.info_label.text()
-check('threadmarks estimate counts threadmark pages',
-      'Threadmarks downloading EST: 4 Pages' in foot, foot)
+check('threadmarks run counts the index pages loaded', w._tm_index_pages == 2, w._tm_index_pages)
+check('threadmarks run probes thread page 1 for the page count',
+      w._tm_phase == 'probe' and bool(tm_nav) and tm_nav[-1] == w._base_url_str, (w._tm_phase, tm_nav))
 
-w._tm_on_page(TM_PAGE_1)
-check('threadmark page is saved once', len(w._saved_files) == 1, w._saved_files)
-check('every threadmark on the page is resolved',
+w._tm_on_probe(TM_PROBE)
+check('probe keeps thread page 1 when it holds threadmarks',
+      len(w._saved_files) == 1, w._saved_files)
+check('probe resolves threadmarks on page 1',
       set(w._tm_todo) == set(['102', '103']), w._tm_todo)
-check('threadmarks estimate narrows after a page', w._total_pages == 2, w._total_pages)
+check('threadmarks estimate uses the measured ratio', w._total_pages == 2, w._total_pages)
 check('threadmarks progress counts entries', w.progress.value() == 50, w.progress.value())
 check('next threadmark post is opened', tm_nav[-1].endswith('/post-102'), tm_nav)
 
-w._tm_target_retried = False
-w._tm_current_post = '102'
 w._tm_on_page(TM_PAGE_1)
 check('missing threadmark post is retried once',
       'retrying' in w.status_label.text(), w.status_label.text())
@@ -604,6 +608,33 @@ check('missing threadmark post is given up after the retry',
 w._tm_on_page(TM_PAGE_3)
 check('threadmarks run finalizes when every entry is found', bool(finalized), finalized)
 check('threadmarks run never requests a whole thread page', requested == [], requested)
+
+# Probe caps the pre-measured estimate at the thread's real page count.
+fresh_tm()
+w._tm_on_index(TM_INDEX_1)
+w._tm_on_index(TM_INDEX_2)
+w._tm_on_probe(TM_PROBE_SHORT)
+check('probe pages count is read from .pageNav', w._tm_thread_pages == 2, w._tm_thread_pages)
+check('threadmarks estimate capped at thread pages', w._total_pages == 2, w._total_pages)
+foot = w.info_label.text()
+check('threadmarks footer shows the capped estimate',
+      'Threadmarks downloading EST: 2 Pages' in foot, foot)
+check('probe without hits does not save the page', len(w._saved_files) == 0, len(w._saved_files))
+
+# Time estimate: measured index cycles plus the remaining thread pages.
+fresh_tm()
+w._page_cycles = [2.0, 2.0, 2.0]
+w._tm_index_pages = 2
+w._tm_total = 4
+w._tm_todo = {'102': 'x', '103': 'y'}
+w._tm_thread_pages = 2
+w._total_pages = 2
+w._saved_files = []
+check('time estimate includes index pages and remaining pages',
+      abs(w._estimate_seconds() - 10.0) < 1e-6, w._estimate_seconds())
+w._saved_files = [(1, 'fake')]
+check('time estimate drops a saved page',
+      abs(w._estimate_seconds() - 8.0) < 1e-6, w._estimate_seconds())
 
 fresh_tm()
 w._page_attempts = 1
