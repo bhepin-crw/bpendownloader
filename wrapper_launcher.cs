@@ -64,9 +64,9 @@ class Program
             string baseDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "XenforoThreadArchiver", Product);
-            string cacheDir = Path.Combine(baseDir, Tag);
+            string cacheDir = Path.Combine(baseDir, "app");
             string innerPath = Path.Combine(cacheDir, InnerExe);
-            if (!File.Exists(innerPath))
+            if (!File.Exists(innerPath) || !CacheIsCurrent(cacheDir))
             {
                 ExtractPayload(cacheDir, innerPath);
             }
@@ -111,11 +111,21 @@ class Program
         }
     }
 
+    static bool CacheIsCurrent(string cacheDir)
+    {
+        try
+        {
+            string marker = Path.Combine(cacheDir, "payload.tag");
+            return File.Exists(marker) && File.ReadAllText(marker).Trim() == Tag;
+        }
+        catch { return false; }
+    }
+
     static void ExtractPayload(string cacheDir, string innerPath)
     {
         string root = Path.GetDirectoryName(cacheDir);
         Directory.CreateDirectory(root);
-        string mutexName = "Local\\XenforoThreadWrapper_" + Product + "_" + Tag;
+        string mutexName = "Local\\XenforoThreadWrapper_" + Product;
         using (Mutex mutex = new Mutex(false, mutexName))
         {
             bool owned = false;
@@ -123,10 +133,14 @@ class Program
             {
                 try { owned = mutex.WaitOne(TimeSpan.FromSeconds(120)); }
                 catch (AbandonedMutexException) { owned = true; }
-                if (File.Exists(innerPath)) return;
+                if (File.Exists(innerPath) && CacheIsCurrent(cacheDir)) return;
                 if (Directory.Exists(cacheDir))
                 {
-                    try { Directory.Delete(cacheDir, true); } catch { }
+                    try { Directory.Delete(cacheDir, true); }
+                    catch (Exception ex)
+                    {
+                        throw new Exception("Could not replace the cached app. Close any running copy and try again.", ex);
+                    }
                 }
 
                 string tmpZip = cacheDir + ".payload-" + Process.GetCurrentProcess().Id + ".zip";
@@ -150,11 +164,12 @@ class Program
                 try
                 {
                     Directory.Move(tmpExtract, cacheDir);
+                    File.WriteAllText(Path.Combine(cacheDir, "payload.tag"), Tag);
                 }
                 catch
                 {
-                    if (!File.Exists(innerPath)) throw;
                     try { Directory.Delete(tmpExtract, true); } catch { }
+                    throw;
                 }
             }
             finally
