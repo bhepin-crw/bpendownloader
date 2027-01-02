@@ -363,7 +363,7 @@ class OutlineCheckBox(QCheckBox):
         pen = QPen(QColor('#000000'), 2.0)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.strokePath(path, pen)
-        painter.fillPath(path, QColor(_COLORS['label_text']))
+        painter.fillPath(path, QColor('#ffffff'))
 
 ARCHIVE_CSS_TEMPLATE = r"""
 :root { --bg: {{bg}}; --panel: {{panel}}; --line: {{line}}; --text: {{text}}; --muted: {{muted}}; --accent: {{accent}}; --accent-hover: {{accent_hover}}; --on-accent: {{on_accent}}; --link: {{link}}; --code-bg: {{code_bg}}; --focus: {{focus}}; --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --size: 14px; }
