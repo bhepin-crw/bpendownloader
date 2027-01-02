@@ -1,4 +1,4 @@
-param([string]$Exe = 'C:\00 SOURCE\xenoforo-thread-archiver.exe')
+﻿param([string]$Exe = 'C:\00 SOURCE\xenoforo-thread-archiver.exe')
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;using System.Text;using System.Runtime.InteropServices;using System.Collections.Generic;
@@ -48,7 +48,7 @@ while (-not $splashShot -and $sw.Elapsed.TotalSeconds -lt 30) {
 $hit = $null
 $deadline = 40
 while ($sw.Elapsed.TotalSeconds -lt $deadline) {
-    $hit = Get-Process | Where-Object { $_.ProcessName -match '^xenoforo-thread-(archiver|sequential-downloader)' -and $_.MainWindowTitle -match 'XenForo Thread (Archiver|Sequential Downloader)' } | Select-Object -First 1
+    $hit = Get-Process | Where-Object { $_.ProcessName -match '^xenoforo-thread-(archiver|sequential-downloader|manager)' -and $_.MainWindowTitle -match 'Xen[Ff]oro Thread (Archiver|Sequential Downloader|Manager)' } | Select-Object -First 1
     if ($hit) { break }
     Start-Sleep -Milliseconds 200
 }

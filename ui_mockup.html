@@ -1,0 +1,958 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>XenForo Thread Archiver - UI mockup</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: #d9d9d9; font-family: Tahoma, "Segoe UI", sans-serif; color: #111; }
+  .mock-label { width: 1000px; max-width: 100%; margin: 0 auto 8px; font: bold 12px Tahoma, sans-serif; color: #333; text-transform: uppercase; letter-spacing: 0.3px; }
+  .mock-label.second { margin-top: 34px; }
+
+  /* ---------------- app window (matches ArchiverWindow at 1000x700) ---------------- */
+  .app { width: 1000px; max-width: 100%; height: 700px; margin: 0 auto; border: 2px solid #08295f; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.22); background: linear-gradient(#4a8fe0, #1a4f9e); display: flex; flex-direction: column; }
+  .app-titlebar { flex: 0 0 32px; height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: linear-gradient(#6aa7ea, #0f3f8f); border-bottom: 1px solid #08295f; color: #fff; }
+  .app-titlebar .t { font: bold 11pt Tahoma, sans-serif; }
+  .app-titlebar .spacer { flex: 1; }
+  .app-titlebar .winbtn { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: #fff; font: bold 10pt Tahoma, sans-serif; line-height: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; }
+  .app-titlebar .winbtn:hover { background: #4a90e2; }
+  .app-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  .app-heading { color: #fff; font: bold 13pt Tahoma, sans-serif; padding: 6px 8px; }
+  .urlrow { display: flex; align-items: center; gap: 10px; padding: 0 8px 8px; }
+  .urlrow label { color: #fff; font: 8pt Tahoma, sans-serif; }
+  .urlrow input { flex: 1; height: 28px; border: 2px inset #7a7a7a; background: #fff; color: #000; padding: 0 10px; font: 8pt Tahoma, sans-serif; }
+  .btn { height: 28px; min-width: 70px; border: 2px outset #7f9abf; background: linear-gradient(#c3d5ea, #9fb6d4); color: #16355e; padding: 0 12px; font: 8pt Tahoma, sans-serif; cursor: pointer; white-space: nowrap; }
+  .btn.primary { border-color: #0f3f8f; background: linear-gradient(#6aa7ea, #14489c); color: #fff; font-weight: bold; }
+  .btn.open { min-width: 100px; }
+  .btn:disabled { border-color: #9fb6d4; background: linear-gradient(#cfdae8, #b9c8dc); color: #6b7f99; cursor: default; }
+  .optrow { display: flex; align-items: center; gap: 8px; padding: 0 8px; color: #fff; font: 8pt Tahoma, sans-serif; flex-wrap: wrap; }
+  .optrow label { color: #fff; font: 8pt Tahoma, sans-serif; display: inline-flex; align-items: center; gap: 4px; }
+  .optrow label:has(input[type="checkbox"]:checked) { -webkit-text-stroke: 1px #000; paint-order: stroke fill; text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, 1px 1px #000, -1px -1px #000, 1px -1px #000, -1px 1px #000; }
+  .optrow input[type="checkbox"] { margin: 0; accent-color: #008000; }
+  .optrow input[type="text"] { width: 28px; height: 20px; border: 2px inset #7a7a7a; background: #fff; color: #000; text-align: center; font: 8pt Tahoma, sans-serif; padding: 0; }
+  .optrow input[type="text"]:disabled { background: #cfdae8; color: #6b7f99; border-color: #9fb6d4; }
+  .optrow .divider { color: #fff; margin: 0 10px; }
+  .status { padding: 0 8px; color: #dbe9ff; font: 10pt Consolas, monospace; min-height: 17px; }
+  .progress { height: 16px; border: 2px inset #7a7a7a; background: #fff; color: #000; font: 8pt Tahoma, sans-serif; text-align: center; line-height: 12px; border-radius: 2px; overflow: hidden; position: relative; }
+  .progress .bar { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; background: linear-gradient(to right, #4f9b4f, #2f6b34); }
+  .progress .txt { position: relative; }
+  .browser-wrap { flex: 1 1 auto; min-height: 0; border: 2px inset #7a7a7a; background: #fff; border-radius: 2px; padding: 4px; }
+  .browser { width: 100%; height: 100%; border: 2px inset #7a7a7a; background: #fff; border-radius: 2px; overflow: hidden; position: relative; }
+  .browser .page { padding: 16px 22px; color: #333; font: 11px Tahoma, sans-serif; }
+  .browser .thread-title { font: bold 15px Tahoma, sans-serif; margin-bottom: 10px; color: #14489c; }
+  .browser .fake-post { border: 1px solid #cfcfcf; background: #fafafa; padding: 8px 10px; margin: 8px 0; }
+  .browser .fake-post b { color: #14489c; }
+  .browser .fake-post .body { color: #555; margin-top: 3px; }
+  .infobar { color: #dbe9ff; font: 8pt Tahoma, sans-serif; padding: 6px 8px; }
+
+  /* ---------------- archive html ---------------- */
+  .archive { --arc-bg: #07130d; --arc-panel: #0c2015; --arc-line: #1b3b28; --arc-text: #e6f4ea; --arc-muted: #8fb39d; --arc-accent: #4CAF50; --arc-accent-hover: #66d46a; --arc-on-accent: #07130d; --arc-link: #66d978; --arc-code-bg: #0a1a11; --arc-focus: #6aa7ea; width: 1000px; max-width: 100%; margin: 0 auto; border: 1px solid var(--arc-line); box-shadow: 0 8px 24px rgba(0,0,0,0.18); background: var(--arc-bg); color: var(--arc-text); padding: 18px; }
+  .archive-inner { max-width: 900px; margin: 0 auto; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; line-height: 1.45; }
+  .archive header { border-bottom: 1px solid var(--arc-line); padding-bottom: 6px; margin-bottom: 8px; }
+  .archive h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: 0.4px; text-transform: uppercase; }
+  .archive .meta { color: var(--arc-muted); font-size: 12px; }
+  .archive .meta a { color: var(--arc-link); text-decoration: underline; }
+  .archive .toolbar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; padding: 6px 0; border-bottom: 1px solid var(--arc-line); background: var(--arc-bg); }
+  .archive .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .archive .tm-filter { display: flex; gap: 6px; flex-wrap: wrap; }
+  .archive select, .archive button { background: var(--arc-panel); color: var(--arc-text); border: 1px solid var(--arc-line); padding: 4px 8px; font: 11px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+  .archive .tm-filter button { padding: 4px 10px; }
+  .archive .tm-filter button:hover, .archive select:hover, .archive button:hover { border-color: var(--arc-accent); }
+  .archive .tm-filter button.active { background: var(--arc-accent); color: var(--arc-on-accent); border-color: var(--arc-accent); }
+  .archive .by-user { display: inline-flex; align-items: center; gap: 5px; color: var(--arc-muted); font-size: 11px; white-space: nowrap; }
+  .archive .by-user select { color: var(--arc-text); }
+  .archive .controls { display: flex; gap: 6px; align-items: center; }
+  .archive .controls select { padding: 4px 6px; }
+  .archive .controls button { min-width: 30px; }
+  .archive main { max-height: 460px; overflow-y: auto; padding-right: 4px; }
+  .archive .post { background: var(--arc-panel); border: 1px solid var(--arc-line); border-left: 3px solid var(--arc-accent); margin: 0 0 14px; padding: 10px 14px; }
+  .archive .post-head { display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; font-size: 11.5px; }
+  .archive .post-author { color: var(--arc-text); font-weight: bold; }
+  .archive .post-date { color: var(--arc-muted); }
+  .archive .post-id { color: var(--arc-muted); margin-left: auto; }
+  .archive .threadmark-badge { color: var(--arc-link); border: 1px solid var(--arc-accent); padding: 1px 6px; font-size: 10.5px; }
+  .archive .threadmark-line { margin: 0 0 8px; text-align: left; }
+  .archive .post-body p { margin: 0 0 6px; }
+  .archive footer { margin-top: 26px; padding-top: 10px; border-top: 1px solid var(--arc-line); color: var(--arc-muted); font-size: 11.5px; }
+  .archive .post-body blockquote { border-left: 2px solid var(--arc-line); margin: 6px 0 6px 14px; padding-left: 10px; color: var(--arc-muted); }
+  .archive .post-body blockquote blockquote { margin-left: 12px; }
+  .archive .bbCodeBlock-title { font-size: 11.5px; margin-bottom: 3px; }
+  .archive .post-body a, .archive .bbCodeBlock-sourceJump { color: var(--arc-link); text-decoration: underline; }
+  .archive .mod-toolbar .controls { margin-left: auto; }
+  .archive .big-switch { width: 64px; height: 48px; min-width: 64px !important; padding: 3px 4px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1; color: var(--arc-on-accent); background: var(--arc-accent); border-color: var(--arc-accent); margin-left: 4px; }
+  .archive .big-switch .arrow { font: bold 22px/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .archive .big-switch .sub { font: 10px/1.1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .archive .big-switch:hover { background: var(--arc-accent-hover); color: var(--arc-on-accent); }
+  .archive .big-switch:disabled { opacity: 0.35; background: var(--arc-panel); color: var(--arc-muted); border-color: var(--arc-line); cursor: default; }
+  .archive .quote-btn { border-color: var(--arc-accent); color: var(--arc-accent); font-weight: bold; }
+  .archive .quote-btn:disabled { opacity: 0.45; cursor: default; border-color: var(--arc-line); color: var(--arc-muted); }
+  .archive .mod-post .post-head { align-items: center; }
+  .archive .post-select { display: inline-flex; align-items: center; cursor: pointer; margin-right: 2px; position: relative; }
+  .archive .post-select input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .archive .post-select .box { width: 16px; height: 16px; border: 1px solid var(--arc-accent); background: var(--arc-bg); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; color: var(--arc-accent); border-radius: 2px; }
+  .archive .post-select input:checked + .box { background: var(--arc-accent); color: var(--arc-on-accent); }
+  .archive .post-select input:checked + .box::after { content: "\2713"; font-weight: bold; }
+  .archive .post-select input:focus-visible + .box { outline: 2px solid var(--arc-focus); outline-offset: 1px; }
+  .archive .quote-sheet { border: 1px solid var(--arc-line); background: var(--arc-panel); padding: 12px 14px; margin-top: 8px; }
+  .archive .quote-page-head { color: var(--arc-muted); font-size: 11.5px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 10px; }
+  .archive .quote-editor { width: 100%; min-height: 320px; resize: vertical; background: var(--arc-bg); color: var(--arc-text); border: 1px solid var(--arc-line); padding: 12px; font: 13px/1.5 Consolas, "Courier New", monospace; white-space: pre-wrap; }
+  .archive .quote-editor:focus { outline: none; border-color: var(--arc-accent); }
+  .archive .quote-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .archive .quote-actions button { padding: 6px 12px; font-size: 11px; font-weight: bold; border-color: var(--arc-accent); color: var(--arc-accent); }
+  .archive .quote-actions button:hover { background: var(--arc-accent); color: var(--arc-on-accent); }
+  .archive .quote-actions .preview-btn { margin-left: auto; }
+  .archive .quote-actions .preview-btn.active { background: var(--arc-accent); color: var(--arc-on-accent); }
+  .archive .quote-stage { position: relative; }
+  .archive .quote-stage.previewing .quote-editor { display: none; }
+  .archive .quote-stage:not(.previewing) .quote-preview { display: none; }
+  .archive .quote-preview { min-height: 320px; max-height: 460px; overflow-y: auto; border: 1px solid var(--arc-line); background: var(--arc-bg); padding: 12px 14px; line-height: 1.45; white-space: pre-wrap; }
+  .archive .quote-preview .preview-quote { border-left: 3px solid var(--arc-accent); margin: 8px 0; padding: 2px 0 2px 10px; }
+  .archive .quote-preview .preview-quote .preview-quote { margin-left: 12px; border-left-color: var(--arc-muted); }
+  .archive .quote-preview .preview-attr { color: var(--arc-muted); font-size: 11px; margin-bottom: 4px; white-space: normal; }
+  .archive .quote-preview .preview-attr a { color: var(--arc-link); text-decoration: underline; }
+  .archive .quote-preview strong, .archive .quote-preview b { font-weight: bold; }
+  .archive .quote-preview em, .archive .quote-preview i { font-style: italic; }
+  .archive .quote-preview u { text-decoration: underline; }
+  .archive .quote-preview s, .archive .quote-preview del { text-decoration: line-through; }
+  .archive .quote-preview ul, .archive .quote-preview ol { margin: 4px 0 4px 22px; padding: 0; }
+  .archive .quote-preview pre { margin: 4px 0; padding: 6px 8px; background: var(--arc-code-bg); white-space: pre-wrap; }
+  .archive .quote-preview code { padding: 1px 4px; background: var(--arc-code-bg); }
+  .archive .quote-preview img { max-width: 100%; }
+
+  /* Blue build archive palette */
+  .archive.blue-archive { --arc-bg: #071426; --arc-panel: #0c2038; --arc-line: #1b3b67; --arc-text: #e8f0fb; --arc-muted: #8fa7c9; --arc-accent: #3b8fe8; --arc-accent-hover: #5aa9ff; --arc-on-accent: #ffffff; --arc-link: #66b3ff; --arc-code-bg: #0a1a2e; --arc-focus: #6aa7ea; }
+
+  /* Light mode: green default and blue override */
+  .archive.light { --arc-bg: #eef7ef; --arc-panel: #ffffff; --arc-line: #c8e0cc; --arc-text: #12261a; --arc-muted: #526d59; --arc-accent: #2e7d32; --arc-accent-hover: #3f9a45; --arc-on-accent: #ffffff; --arc-link: #2e7d32; --arc-code-bg: #e6efe7; --arc-focus: #1f6fd0; }
+  .archive.blue-archive.light { --arc-bg: #eef4fc; --arc-panel: #ffffff; --arc-line: #c7d8ec; --arc-text: #10233b; --arc-muted: #516a86; --arc-accent: #1f6fd0; --arc-accent-hover: #3b8fe8; --arc-on-accent: #ffffff; --arc-link: #1f6fd0; --arc-code-bg: #e2ecf8; --arc-focus: #1f6fd0; }
+</style>
+</head>
+<body>
+
+<div class="mock-label">1. App window: Download All with a page range</div>
+<div class="app">
+  <div class="app-titlebar">
+    <span class="t">XenForo Thread Archiver v.1.4</span>
+    <span class="spacer"></span>
+    <button class="winbtn" aria-label="Minimize">_</button>
+    <button class="winbtn" aria-label="Maximize">&#9633;</button>
+    <button class="winbtn" aria-label="Close">X</button>
+  </div>
+  <div class="app-content">
+    <div class="app-heading">Bluepencil's XenForo Thread Archiver</div>
+
+    <div class="urlrow">
+      <label>URL:</label>
+      <input type="text" value="https://forum.example/threads/some-thread.12345/">
+      <button class="btn open">[OPEN IN EMBEDDED BROWSER]</button>
+      <button class="btn primary">[ARCHIVE]</button>
+      <button class="btn">[CLEAR]</button>
+      <button class="btn" disabled>[RESUME]</button>
+    </div>
+
+    <div class="optrow">
+      <label>Include:</label>
+      <label><input type="checkbox" id="chkAll"> ALL</label>
+      <label><input type="checkbox" id="chkPages" checked> Pages</label>
+      <input type="text" id="pageFrom" value="5" inputmode="numeric" aria-label="From page">
+      <label for="pageTo">to</label>
+      <input type="text" id="pageTo" value="12" inputmode="numeric" aria-label="To page">
+      <label><input type="checkbox" id="chkTm"> Threadmarks only</label>
+      <span class="divider">|</span>
+      <label>Save as:</label>
+      <label><input type="checkbox" checked> HTML</label>
+      <label><input type="checkbox"> PDF</label>
+      <label><input type="checkbox"> EPUB</label>
+    </div>
+
+    <div class="status">Saved page 7 of 12</div>
+    <div class="progress"><div class="bar"></div><span class="txt">58%</span></div>
+
+    <div class="browser-wrap">
+      <div class="browser">
+        <div class="page">
+          <div class="thread-title">Some Thread</div>
+          <div class="fake-post"><b>Alice</b><div class="body">Threadmarked opening post ...</div></div>
+          <div class="fake-post"><b>Bob</b><div class="body">Reply ...</div></div>
+          <div class="fake-post"><b>Carol</b><div class="body">Reply ...</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="infobar">Thread downloading EST: 8 Pages = 24 secs. Saving PDF or EPUB may be slower than HTML repacking.</div>
+  </div>
+</div>
+
+<div class="mock-label second">2. Blue build final archive HTML: By user dropdown</div>
+<div class="archive blue-archive light">
+  <div class="archive-inner">
+    <header>
+      <h1>Thread Archive of Some Thread</h1>
+      <div class="meta">Source: <a href="#">https://forum.example/threads/some-thread.12345/</a> &middot; Pages: 8 &middot; Posts: 6 &middot; Archived: 2027-01-02T12:00:00+00:00</div>
+    </header>
+
+    <div class="toolbar">
+      <div class="filters">
+        <div class="tm-filter" id="tm-filter">
+          <button type="button" data-cat="all" class="active">All</button>
+          <button type="button" data-cat="Threadmarks">Threadmarks</button>
+        </div>
+        <span class="by-user">By user:
+          <select id="authorSel" aria-label="By user">
+            <option value="all">All users</option>
+            <option value="Alice">Alice</option>
+            <option value="Bob">Bob</option>
+            <option value="Carol">Carol</option>
+            <option value="Dave">Dave</option>
+          </select>
+        </span>
+      </div>
+
+      <div class="controls">
+        <select aria-label="Font">
+          <option>System (SB)</option>
+          <option>Consolas</option>
+          <option>Courier New</option>
+          <option>Roboto</option>
+        </select>
+        <select aria-label="Size">
+          <option>12</option>
+          <option selected>14</option>
+          <option>16</option>
+          <option>18</option>
+        </select>
+        <button type="button" class="theme-toggle" title="Toggle theme">&#9728;</button>
+      </div>
+    </div>
+
+    <main id="posts">
+      <div class="post" data-category="Threadmarks" data-author="Alice">
+        <div class="post-head">
+          <span class="post-author">Alice</span>
+          <span class="post-date">2027-01-01 10:00</span>
+          <span class="post-id">#post-1</span>
+        </div>
+        <div class="threadmark-line"><span class="threadmark-badge">Threadmarks: Opening Post</span></div>
+        <div class="post-body"><p>Threadmarked opening post by Alice.</p></div>
+      </div>
+
+      <div class="post" data-category="" data-author="Bob">
+        <div class="post-head">
+          <span class="post-author">Bob</span>
+          <span class="post-date">2027-01-01 10:04</span>
+          <span class="post-id">#post-2</span>
+        </div>
+        <div class="post-body"><p>Non-threadmarked reply by Bob.</p></div>
+      </div>
+
+      <div class="post" data-category="" data-author="Alice">
+        <div class="post-head">
+          <span class="post-author">Alice</span>
+          <span class="post-date">2027-01-01 10:09</span>
+          <span class="post-id">#post-3</span>
+        </div>
+        <div class="post-body"><p>Non-threadmarked reply by Alice. Still shown under By user: Alice.</p></div>
+      </div>
+
+      <div class="post" data-category="Threadmarks" data-author="Carol">
+        <div class="post-head">
+          <span class="post-author">Carol</span>
+          <span class="post-date">2027-01-01 10:15</span>
+          <span class="post-id">#post-4</span>
+        </div>
+        <div class="threadmark-line"><span class="threadmark-badge">Threadmarks: Chapter 1</span></div>
+        <div class="post-body"><p>Threadmarked reply by Carol.</p></div>
+      </div>
+
+      <div class="post" data-category="" data-author="Dave">
+        <div class="post-head">
+          <span class="post-author">Dave</span>
+          <span class="post-date">2027-01-01 10:22</span>
+          <span class="post-id">#post-5</span>
+        </div>
+        <div class="post-body"><p>Non-threadmarked reply by Dave.</p></div>
+      </div>
+
+      <div class="post" data-category="" data-author="Bob">
+        <div class="post-head">
+          <span class="post-author">Bob</span>
+          <span class="post-date">2027-01-01 10:30</span>
+          <span class="post-id">#post-6</span>
+        </div>
+        <div class="post-body"><p>Another non-threadmarked reply by Bob.</p></div>
+      </div>
+    </main>
+
+    <footer>Generated by xenoforo-thread-archiver version 1.4</footer>
+  </div>
+</div>
+
+<div class="mock-label second">3. Xenforo Thread Manager v.1.4m (Moderation tools): final archive HTML with post checkmarks and QUOTE MANAGEMENT page</div>
+<div class="archive green-archive light">
+  <div class="archive-inner">
+    <header>
+      <h1>Thread Archive of Some Thread</h1>
+      <div class="meta">Source: <a href="#">https://forum.example/threads/some-thread.12345/</a> &middot; Pages: 8 &middot; Posts: 6 &middot; Archived: 2027-01-02T12:00:00+00:00</div>
+    </header>
+
+    <div class="toolbar mod-toolbar">
+      <div class="filters">
+        <div class="tm-filter" id="mod-tm-filter">
+          <button type="button" data-cat="all" class="active">All</button>
+          <button type="button" data-cat="Threadmarks">Threadmarks</button>
+        </div>
+        <span class="by-user">By user:
+          <select id="modAuthorSel" aria-label="By user">
+            <option value="all">All users</option>
+            <option value="Alice">Alice</option>
+            <option value="Bob">Bob</option>
+            <option value="Carol">Carol</option>
+            <option value="Dave">Dave</option>
+          </select>
+        </span>
+      </div>
+
+      <div class="controls">
+        <button type="button" class="quote-btn" id="modQuoteBtn" disabled>QUOTE (0)</button>
+        <select aria-label="Font">
+          <option>System (SB)</option>
+          <option>Consolas</option>
+          <option>Courier New</option>
+          <option>Roboto</option>
+        </select>
+        <select aria-label="Size">
+          <option>12</option>
+          <option selected>14</option>
+          <option>16</option>
+          <option>18</option>
+        </select>
+        <button type="button" class="theme-toggle" title="Toggle theme">&#9728;</button>
+        <button type="button" class="big-switch" id="modSwitch" title="Open QUOTE MANAGEMENT"><span class="arrow">&gt;</span><span class="sub">quotes</span></button>
+      </div>
+    </div>
+
+    <main id="mod-posts">
+      <div class="post mod-post" data-category="Threadmarks" data-author="Alice" data-pid="128356311" data-member-id="44955">
+        <div class="post-head">
+          <label class="post-select" title="Select post for quoting"><input type="checkbox" class="mod-check" data-pid="128356311" aria-label="Select post 128356311 by Alice"><span class="box"></span></label>
+          <span class="post-author">Alice</span>
+          <span class="post-date">2027-01-01 10:00</span>
+          <span class="post-id">#128356311</span>
+        </div>
+        <div class="threadmark-line"><span class="threadmark-badge">Threadmarks: Opening Post</span></div>
+        <div class="post-body"><p>Threadmarked opening post by Alice.</p></div>
+      </div>
+
+      <div class="post mod-post" data-category="" data-author="Bob" data-pid="128356312" data-member-id="12870">
+        <div class="post-head">
+          <label class="post-select" title="Select post for quoting"><input type="checkbox" class="mod-check" data-pid="128356312" aria-label="Select post 128356312 by Bob"><span class="box"></span></label>
+          <span class="post-author">Bob</span>
+          <span class="post-date">2027-01-01 10:04</span>
+          <span class="post-id">#128356312</span>
+        </div>
+        <div class="post-body"><p>Non-threadmarked reply by Bob.</p></div>
+      </div>
+
+      <div class="post mod-post" data-category="" data-author="Alice" data-pid="128356313" data-member-id="44955">
+        <div class="post-head">
+          <label class="post-select" title="Select post for quoting"><input type="checkbox" class="mod-check" data-pid="128356313" aria-label="Select post 128356313 by Alice"><span class="box"></span></label>
+          <span class="post-author">Alice</span>
+          <span class="post-date">2027-01-01 10:09</span>
+          <span class="post-id">#128356313</span>
+        </div>
+        <div class="post-body">
+          <p>Non-threadmarked reply by Alice.</p>
+          <blockquote class="bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch" data-attributes="member: 12870" data-quote="Bob" data-source="post: 128356312">
+            <div class="bbCodeBlock-title">
+              <a href="https://forum.example/goto/post?id=128356312" class="bbCodeBlock-sourceJump" data-xf-click="attribution" data-content-selector="#post-128356312">Bob said:</a>
+            </div>
+            <div class="bbCodeBlock-content">
+              <div class="bbCodeBlock-expandContent js-expandContent">
+                <p>Non-threadmarked reply by Bob.</p>
+              </div>
+            </div>
+          </blockquote>
+          <p>Her reply after the nested quote.</p>
+        </div>
+      </div>
+
+      <div class="post mod-post" data-category="Threadmarks" data-author="Carol" data-pid="128356314" data-member-id="90321">
+        <div class="post-head">
+          <label class="post-select" title="Select post for quoting"><input type="checkbox" class="mod-check" data-pid="128356314" aria-label="Select post 128356314 by Carol"><span class="box"></span></label>
+          <span class="post-author">Carol</span>
+          <span class="post-date">2027-01-01 10:15</span>
+          <span class="post-id">#128356314</span>
+        </div>
+        <div class="threadmark-line"><span class="threadmark-badge">Threadmarks: Chapter 1</span></div>
+        <div class="post-body"><p>Threadmarked reply by Carol.</p></div>
+      </div>
+
+      <div class="post mod-post" data-category="" data-author="Dave" data-pid="128356315" data-member-id="55201">
+        <div class="post-head">
+          <label class="post-select" title="Select post for quoting"><input type="checkbox" class="mod-check" data-pid="128356315" aria-label="Select post 128356315 by Dave"><span class="box"></span></label>
+          <span class="post-author">Dave</span>
+          <span class="post-date">2027-01-01 10:22</span>
+          <span class="post-id">#128356315</span>
+        </div>
+        <div class="post-body">
+          <blockquote class="bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch" data-attributes="member: 90321" data-quote="Carol" data-source="post: 128356314">
+            <div class="bbCodeBlock-title">
+              <a href="https://forum.example/goto/post?id=128356314" class="bbCodeBlock-sourceJump" data-xf-click="attribution" data-content-selector="#post-128356314">Carol said:</a>
+            </div>
+            <div class="bbCodeBlock-content">
+              <div class="bbCodeBlock-expandContent js-expandContent">
+                <p>Threadmarked reply by Carol.</p>
+              </div>
+            </div>
+          </blockquote>
+          <p>Non-threadmarked reply by Dave.</p>
+        </div>
+      </div>
+
+      <div class="post mod-post" data-category="" data-author="Bob" data-pid="128356316" data-member-id="12870">
+        <div class="post-head">
+          <label class="post-select" title="Select post for quoting"><input type="checkbox" class="mod-check" data-pid="128356316" aria-label="Select post 128356316 by Bob"><span class="box"></span></label>
+          <span class="post-author">Bob</span>
+          <span class="post-date">2027-01-01 10:30</span>
+          <span class="post-id">#128356316</span>
+        </div>
+        <div class="post-body">
+          <blockquote class="bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch" data-attributes="member: 44955" data-quote="Alice" data-source="post: 128356313">
+            <div class="bbCodeBlock-title">
+              <a href="https://forum.example/goto/post?id=128356313" class="bbCodeBlock-sourceJump" data-xf-click="attribution" data-content-selector="#post-128356313">Alice said:</a>
+            </div>
+            <div class="bbCodeBlock-content">
+              <div class="bbCodeBlock-expandContent js-expandContent">
+                <p>Non-threadmarked reply by Alice.</p>
+                <blockquote class="bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch" data-attributes="member: 12870" data-quote="Bob" data-source="post: 128356312">
+                  <div class="bbCodeBlock-title">
+                    <a href="https://forum.example/goto/post?id=128356312" class="bbCodeBlock-sourceJump" data-xf-click="attribution" data-content-selector="#post-128356312">Bob said:</a>
+                  </div>
+                  <div class="bbCodeBlock-content">
+                    <div class="bbCodeBlock-expandContent js-expandContent">
+                      <p>Non-threadmarked reply by Bob.</p>
+                    </div>
+                  </div>
+                </blockquote>
+                <p>Her reply after the nested quote.</p>
+              </div>
+            </div>
+          </blockquote>
+          <p>Another non-threadmarked reply by Bob.</p>
+        </div>
+      </div>
+    </main>
+
+    <main id="mod-quote-view" style="display:none;">
+      <div class="quote-sheet">
+        <div class="quote-page-head">
+          <span>QUOTE MANAGEMENT</span>
+          <span id="modQuoteCount"></span>
+        </div>
+        <div class="quote-stage" id="modQuoteStage">
+          <textarea class="quote-editor" id="modQuoteEditor" spellcheck="false" aria-label="QUOTE MANAGEMENT editor"></textarea>
+          <div class="quote-preview" id="modQuotePreview"></div>
+        </div>
+        <div class="quote-actions">
+          <button type="button" id="modCopy">COPY TO CLIPBOARD</button>
+          <button type="button" id="modSave">SAVE AS TXT</button>
+          <button type="button" id="modPreview" class="preview-btn" aria-pressed="false">PREVIEW</button>
+        </div>
+      </div>
+    </main>
+
+    <footer>Generated by Xenforo Thread Manager version 1.4m</footer>
+  </div>
+</div>
+
+<script>
+  // App mockup: Pages and ALL are variants of the same Download All selection.
+  (function () {
+    var chkAll = document.getElementById('chkAll');
+    var chkPages = document.getElementById('chkPages');
+    var chkTm = document.getElementById('chkTm');
+    var from = document.getElementById('pageFrom');
+    var to = document.getElementById('pageTo');
+    var maxPages = 12; // Detected thread page count from .pageNav in this mockup.
+
+    function clampPage(el, fallback) {
+      var raw = (el.value || '').trim();
+      var n = parseInt(raw, 10);
+      if (!/^\d+$/.test(raw) || !isFinite(n) || n <= 0) n = fallback;
+      if (n > maxPages) n = maxPages;
+      el.value = String(n);
+    }
+
+    function commitRange() {
+      clampPage(from, 1);
+      clampPage(to, maxPages);
+    }
+
+    [from, to].forEach(function (el) {
+      el.addEventListener('change', commitRange);
+      el.addEventListener('blur', commitRange);
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') commitRange();
+      });
+    });
+
+    function sync() {
+      var pages = chkPages.checked;
+      from.disabled = !pages;
+      to.disabled = !pages;
+      if (pages) {
+        chkAll.checked = false;
+        chkTm.checked = false;
+      }
+    }
+    chkPages.addEventListener('change', function () {
+      if (!chkPages.checked && !chkAll.checked && !chkTm.checked) chkAll.checked = true;
+      sync();
+    });
+    chkAll.addEventListener('change', function () {
+      if (chkAll.checked) { chkPages.checked = false; chkTm.checked = false; }
+      else if (!chkPages.checked && !chkTm.checked) chkAll.checked = true;
+      sync();
+    });
+    chkTm.addEventListener('change', function () {
+      if (chkTm.checked) { chkPages.checked = false; chkAll.checked = false; }
+      else if (!chkPages.checked && !chkAll.checked) chkAll.checked = true;
+      sync();
+    });
+    sync();
+  })();
+
+  // Archive mockup: threadmark category and By user filters combine.
+  (function () {
+    var posts = document.querySelectorAll('#posts .post');
+    var btns = document.querySelectorAll('#tm-filter button[data-cat]');
+    var authorSel = document.getElementById('authorSel');
+    var activeCat = 'all';
+    var activeAuthor = 'all';
+
+    function applyFilters() {
+      posts.forEach(function (p) {
+        var c = p.getAttribute('data-category') || '';
+        var a = p.getAttribute('data-author') || '';
+        var ok = (activeCat === 'all' || c === activeCat) &&
+                 (activeAuthor === 'all' || a === activeAuthor);
+        p.style.display = ok ? '' : 'none';
+      });
+    }
+
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        activeCat = b.getAttribute('data-cat');
+        btns.forEach(function (x) { x.classList.toggle('active', x === b); });
+        applyFilters();
+      });
+    });
+
+    authorSel.addEventListener('change', function () {
+      activeAuthor = authorSel.value;
+      applyFilters();
+    });
+  })();
+
+  // Green build mockup: post checkmarks and one QUOTE MANAGEMENT page for all quotes.
+  (function () {
+    var posts = document.querySelectorAll('#mod-posts .mod-post');
+    var btns = document.querySelectorAll('#mod-tm-filter button[data-cat]');
+    var authorSel = document.getElementById('modAuthorSel');
+    var checks = document.querySelectorAll('.mod-check');
+    var quoteBtn = document.getElementById('modQuoteBtn');
+    var switchBtn = document.getElementById('modSwitch');
+    var archiveView = document.getElementById('mod-posts');
+    var quoteView = document.getElementById('mod-quote-view');
+    var editor = document.getElementById('modQuoteEditor');
+    var quoteCountEl = document.getElementById('modQuoteCount');
+    var copyBtn = document.getElementById('modCopy');
+    var saveBtn = document.getElementById('modSave');
+    var previewBtn = document.getElementById('modPreview');
+    var previewStage = document.getElementById('modQuoteStage');
+    var previewBox = document.getElementById('modQuotePreview');
+    var previewOn = false;
+    var activeCat = 'all';
+    var activeAuthor = 'all';
+    var combinedQuote = '';
+    var quoteCount = 0;
+    var inQuoteView = false;
+
+    function applyFilters() {
+      posts.forEach(function (p) {
+        var c = p.getAttribute('data-category') || '';
+        var a = p.getAttribute('data-author') || '';
+        var ok = (activeCat === 'all' || c === activeCat) &&
+                 (activeAuthor === 'all' || a === activeAuthor);
+        p.style.display = ok ? '' : 'none';
+      });
+    }
+
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        activeCat = b.getAttribute('data-cat');
+        btns.forEach(function (x) { x.classList.toggle('active', x === b); });
+        applyFilters();
+      });
+    });
+
+    authorSel.addEventListener('change', function () {
+      activeAuthor = authorSel.value;
+      applyFilters();
+    });
+
+    function checkedIds() {
+      return Array.prototype.slice.call(checks)
+        .filter(function (c) { return c.checked; })
+        .map(function (c) { return c.getAttribute('data-pid'); });
+    }
+
+    function quoteAttrFromBlock(el) {
+      var name = el.getAttribute('data-quote') || '';
+      var postMatch = /post:\s*(\d+)/.exec(el.getAttribute('data-source') || '');
+      var memberMatch = /member:\s*(\d+)/.exec(el.getAttribute('data-attributes') || '');
+      var parts = [];
+      if (name) parts.push(name);
+      if (postMatch) parts.push('post: ' + postMatch[1]);
+      if (memberMatch) parts.push('member: ' + memberMatch[1]);
+      return parts.join(', ');
+    }
+
+    function nodeToBbcode(node) {
+      var out = '';
+      Array.prototype.forEach.call(node.childNodes, function (child) {
+        if (child.nodeType === 3) {
+          if (/^\s*$/.test(child.nodeValue)) return;
+          out += child.nodeValue;
+        } else if (child.nodeType === 1) {
+          var tag = child.tagName.toLowerCase();
+          if (tag === 'blockquote' && child.classList.contains('bbCodeBlock--quote')) {
+            var content = child.querySelector('.bbCodeBlock-expandContent, .bbCodeBlock-content') || child;
+            out += '[QUOTE="' + quoteAttrFromBlock(child) + '"]\n' +
+                   nodeToBbcode(content).trim() + '\n[/QUOTE]\n';
+          } else if (tag === 'p') {
+            var text = nodeToBbcode(child).trim();
+            if (text) out += text + '\n';
+          } else if (tag === 'br') {
+            out += '\n';
+          } else if (tag === 'strong' || tag === 'b') {
+            out += '[B]' + nodeToBbcode(child) + '[/B]';
+          } else if (tag === 'em' || tag === 'i') {
+            out += '[I]' + nodeToBbcode(child) + '[/I]';
+          } else if (tag === 'u') {
+            out += '[U]' + nodeToBbcode(child) + '[/U]';
+          } else if (tag === 's' || tag === 'strike' || tag === 'del') {
+            out += '[S]' + nodeToBbcode(child) + '[/S]';
+          } else if (tag === 'a') {
+            var href = child.getAttribute('href') || '';
+            var label = nodeToBbcode(child).trim();
+            if (href) out += label && label !== href ? "[URL='" + href + "']" + label + '[/URL]' : '[URL]' + href + '[/URL]';
+            else out += label;
+          } else if (tag === 'img') {
+            var src = child.getAttribute('src') || child.getAttribute('data-src') || '';
+            if (src) out += '[IMG]' + src + '[/IMG]';
+          } else if (tag === 'ul' || tag === 'ol') {
+            var items = nodeToBbcode(child).trim();
+            if (items) out += '[LIST]\n' + items + '\n[/LIST]\n';
+          } else if (tag === 'li') {
+            out += '[*]' + nodeToBbcode(child).trim() + '\n';
+          } else if (tag === 'pre') {
+            var code = child.textContent.replace(/\s+$/, '');
+            if (code) out += '[CODE]' + code + '[/CODE]\n';
+          } else if (tag === 'code') {
+            out += '[ICODE]' + child.textContent + '[/ICODE]';
+          } else {
+            out += nodeToBbcode(child);
+          }
+        }
+      });
+      return out;
+    }
+
+    function buildPostQuote(postEl) {
+      var attr = postEl.getAttribute('data-author') + ', post: ' + postEl.getAttribute('data-pid') +
+                 ', member: ' + postEl.getAttribute('data-member-id');
+      var body = postEl.querySelector('.post-body');
+      return '[QUOTE="' + attr + '"]\n' + nodeToBbcode(body).trim() + '\n[/QUOTE]';
+    }
+
+    function checkedPosts() {
+      return Array.prototype.slice.call(checks)
+        .filter(function (c) { return c.checked; })
+        .map(function (c) { return c.closest('.mod-post'); });
+    }
+
+    function updateQuoteBtn() {
+      var n = checkedIds().length;
+      quoteBtn.textContent = 'QUOTE (' + n + ')';
+      quoteBtn.disabled = inQuoteView || n === 0;
+    }
+
+    function updateSwitch() {
+      switchBtn.disabled = false;
+      switchBtn.querySelector('.arrow').textContent = inQuoteView ? '<' : '>';
+      switchBtn.querySelector('.sub').textContent = inQuoteView ? 'thread' : 'quotes';
+      switchBtn.title = inQuoteView ? 'Back to thread' : 'Open QUOTE MANAGEMENT';
+    }
+
+    function showArchive() {
+      inQuoteView = false;
+      archiveView.style.display = '';
+      quoteView.style.display = 'none';
+      updateQuoteBtn();
+      updateSwitch();
+    }
+
+    function buildFromChecked() {
+      var selected = checkedPosts();
+      if (!selected.length) return false;
+      quoteCount = selected.length;
+      combinedQuote = selected.map(buildPostQuote).join('\n\n');
+      return true;
+    }
+
+    function showQuote() {
+      inQuoteView = true;
+      archiveView.style.display = 'none';
+      quoteView.style.display = '';
+      editor.value = combinedQuote;
+      updatePreview();
+      quoteCountEl.textContent = quoteCount + (quoteCount === 1 ? ' quote' : ' quotes');
+      updateQuoteBtn();
+      updateSwitch();
+    }
+
+    checks.forEach(function (c) {
+      c.addEventListener('change', updateQuoteBtn);
+    });
+
+    quoteBtn.addEventListener('click', function () {
+      if (buildFromChecked()) showQuote();
+    });
+
+    switchBtn.addEventListener('click', function () {
+      if (inQuoteView) {
+        showArchive();
+      } else {
+        if (!combinedQuote) buildFromChecked();
+        showQuote();
+      }
+    });
+
+    function parseQuoteAttr(value) {
+      var m = /^(.*?),\s*post:\s*(\d+)(?:,\s*member:\s*(\d+))?(?:,\s*expand:\s*([a-z]+))?$/i.exec(value || '');
+      if (!m) return { name: value || '', post: '', member: '' };
+      return { name: m[1], post: m[2], member: m[3] || '' };
+    }
+
+    function unquote(value) {
+      value = value || '';
+      if (value.length >= 2 && ((value.charAt(0) === '"' && value.charAt(value.length - 1) === '"') ||
+          (value.charAt(0) === "'" && value.charAt(value.length - 1) === "'"))) {
+        return value.slice(1, -1);
+      }
+      return value;
+    }
+
+    function renderPreview(text) {
+      previewBox.innerHTML = '';
+      var tagRe = /\[(\/?)([A-Z*]+)(?:=("[^"]*"|'[^']*'|[^\]]*))?\]/gi;
+      var stack = [{ el: previewBox, tag: 'ROOT' }];
+      var last = 0;
+      var m;
+      function current() { return stack[stack.length - 1]; }
+      function appendText(str) {
+        str = str.replace(/^\n+|\n+$/g, '');
+        if (str) current().el.appendChild(document.createTextNode(str));
+      }
+      function appendElement(el) {
+        current().el.appendChild(el);
+        stack.push({ el: el, tag: arguments[1] });
+      }
+      while ((m = tagRe.exec(text))) {
+        appendText(text.slice(last, m.index));
+        var closing = m[1] === '/';
+        var tag = m[2].toUpperCase();
+        var attr = unquote(m[3]);
+        if (tag === '*' && !closing) {
+          while (stack.length > 1 && current().tag !== 'LIST') stack.pop();
+          if (current().tag === 'LIST') {
+            var li = document.createElement('li');
+            current().el.appendChild(li);
+            stack.push({ el: li, tag: 'LI' });
+          } else {
+            current().el.appendChild(document.createTextNode(m[0]));
+          }
+        } else if (closing) {
+          var found = -1;
+          for (var i = stack.length - 1; i > 0; i--) {
+            if (stack[i].tag === tag) { found = i; break; }
+          }
+          if (found > 0) {
+            var closingEntry = stack[found];
+            stack.length = found;
+            if (closingEntry.tag === 'BAREURL') {
+              closingEntry.el.href = closingEntry.el.textContent.trim();
+            }
+          } else {
+            current().el.appendChild(document.createTextNode(m[0]));
+          }
+        } else if (tag === 'QUOTE') {
+          var info = parseQuoteAttr(attr);
+          var q = document.createElement('blockquote');
+          q.className = 'preview-quote bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch';
+          if (info.name) q.setAttribute('data-quote', info.name);
+          if (info.post) q.setAttribute('data-source', 'post: ' + info.post);
+          if (info.member) q.setAttribute('data-attributes', 'member: ' + info.member);
+          if (info.name || info.post) {
+            var title = document.createElement('div');
+            title.className = 'preview-attr bbCodeBlock-title';
+            if (info.post) {
+              var a = document.createElement('a');
+              a.href = 'https://forum.example/goto/post?id=' + info.post;
+              a.target = '_blank';
+              a.rel = 'noopener';
+              a.className = 'bbCodeBlock-sourceJump';
+              a.setAttribute('data-xf-click', 'attribution');
+              a.setAttribute('data-content-selector', '#post-' + info.post);
+              a.textContent = info.name + ' said:';
+              title.appendChild(a);
+            } else {
+              title.textContent = info.name;
+            }
+            q.appendChild(title);
+          }
+          appendElement(q, 'QUOTE');
+        } else if (tag === 'B') {
+          appendElement(document.createElement('strong'), 'B');
+        } else if (tag === 'I') {
+          appendElement(document.createElement('em'), 'I');
+        } else if (tag === 'U') {
+          appendElement(document.createElement('u'), 'U');
+        } else if (tag === 'S') {
+          appendElement(document.createElement('s'), 'S');
+        } else if (tag === 'URL') {
+          var link = document.createElement('a');
+          link.target = '_blank';
+          link.rel = 'noopener';
+          if (attr) {
+            link.href = attr;
+            appendElement(link, 'URL');
+          } else {
+            appendElement(link, 'BAREURL');
+          }
+        } else if (tag === 'IMG') {
+          var closeImg = /\[\/IMG\]/i.exec(text.slice(tagRe.lastIndex));
+          if (closeImg) {
+            var img = document.createElement('img');
+            img.src = text.slice(tagRe.lastIndex, tagRe.lastIndex + closeImg.index).trim();
+            previewBox.appendChild(img);
+            tagRe.lastIndex += closeImg.index + closeImg[0].length;
+          } else {
+            current().el.appendChild(document.createTextNode(m[0]));
+          }
+        } else if (tag === 'LIST') {
+          appendElement(document.createElement(attr === '1' ? 'ol' : 'ul'), 'LIST');
+        } else if (tag === 'CODE' || tag === 'PRE') {
+          appendElement(document.createElement('pre'), 'CODE');
+        } else if (tag === 'ICODE') {
+          appendElement(document.createElement('code'), 'ICODE');
+        } else {
+          current().el.appendChild(document.createTextNode(m[0]));
+        }
+        last = tagRe.lastIndex;
+      }
+      appendText(text.slice(last));
+      // Fix closing URL tags whose stack entry was popped inside the closing branch.
+      Array.prototype.forEach.call(previewBox.querySelectorAll('a[href=""]'), function (a) {
+        a.href = a.textContent.trim();
+      });
+    }
+
+    function updatePreview() {
+      if (previewOn) renderPreview(editor.value);
+    }
+
+    editor.addEventListener('input', function () {
+      combinedQuote = editor.value;
+      updatePreview();
+    });
+
+    previewBtn.addEventListener('click', function () {
+      previewOn = !previewOn;
+      previewStage.classList.toggle('previewing', previewOn);
+      previewBtn.classList.toggle('active', previewOn);
+      previewBtn.setAttribute('aria-pressed', previewOn ? 'true' : 'false');
+      updatePreview();
+    });
+
+    copyBtn.addEventListener('click', function () {
+      var text = editor.value;
+      function done() {
+        var old = copyBtn.textContent;
+        copyBtn.textContent = 'COPIED';
+        setTimeout(function () { copyBtn.textContent = old; }, 1200);
+      }
+      function fallback() {
+        editor.focus();
+        editor.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        done();
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else {
+        fallback();
+      }
+    });
+
+    function quoteSaveFileName() {
+      var archives = document.querySelectorAll('.archive');
+      var root = archives[archives.length - 1] || document.querySelector('.archive');
+      var title = 'thread';
+      var h1 = root ? root.querySelector('h1') : null;
+      if (h1) {
+        title = h1.textContent.replace(/^thread archive of\s*/i, '').trim() || title;
+      }
+      var date = '';
+      var meta = root ? root.querySelector('.meta') : null;
+      var m = /Archived:\s*(\d{4}-\d{2}-\d{2})/.exec(meta ? meta.textContent : '');
+      if (m) {
+        date = m[1];
+      } else {
+        var d = new Date();
+        date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+               '-' + String(d.getDate()).padStart(2, '0');
+      }
+      var name = (title + ' ' + date).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return (name || 'quote-management') + '.txt';
+    }
+
+    saveBtn.addEventListener('click', function () {
+      var blob = new Blob([editor.value], { type: 'text/plain' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = quoteSaveFileName();
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    });
+
+    showArchive();
+  })();
+  // Archive mockups: dark/light toggle per archive.
+  (function () {
+    var buttons = document.querySelectorAll('.archive .theme-toggle');
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var archive = btn.closest('.archive');
+        var light = archive.classList.toggle('light');
+        btn.textContent = light ? '\u2600' : '\u263E';
+        btn.title = light ? 'Switch to dark theme' : 'Switch to light theme';
+      });
+    });
+  })();
+</script>
+</body>
+</html>

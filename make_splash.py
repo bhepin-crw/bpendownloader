@@ -2,7 +2,7 @@
 
 PyInstaller's bootloader splash needs a PNG; nothing here is bundled into the
 app at runtime. Run before pyinstaller:  python make_splash.py
-Produces splash_blue.png (archiver) and splash_green.png (sequential).
+Produces splash_blue.png (archiver) and splash_green.png (manager).
 """
 from PIL import Image, ImageDraw, ImageFont
 
@@ -34,7 +34,7 @@ def font(path, size):
         return ImageFont.load_default()
 
 
-def draw(c, path):
+def draw(c, path, titlebar, heading, version):
     img = Image.new('RGB', (W, H), c['body'])
     d = ImageDraw.Draw(img)
     for y in range(H):
@@ -53,14 +53,14 @@ def draw(c, path):
         col = tuple(int(c['bar_top'][k] + (c['bar_bot'][k] - c['bar_top'][k]) * t) for k in range(3))
         d.line([(2, y + 2), (W - 3, y + 2)], fill=col)
     d.line([(2, bar_h + 1), (W - 3, bar_h + 1)], fill=c['edge'])
-    d.text((10, 7), "Bluepencil's XenForo Thread Archiver",
+    d.text((10, 7), titlebar,
            font=font(TFONT_B, 11), fill=c['title'])
 
     head_font = font(TFONT_B, 17)
     sub_font = font(TFONT, 11)
     small_font = font(TFONT, 9)
-    w_head = d.textlength('XENFORO THREAD ARCHIVER', font=head_font)
-    d.text(((W - w_head) / 2, 92), 'XENFORO THREAD ARCHIVER', font=head_font, fill=c['head'])
+    w_head = d.textlength(heading, font=head_font)
+    d.text(((W - w_head) / 2, 92), heading, font=head_font, fill=c['head'])
     sub = 'Preparing the archive tool'
     w_sub = d.textlength(sub, font=sub_font)
     d.text(((W - w_sub) / 2, 122), sub, font=sub_font, fill=c['sub'])
@@ -71,7 +71,7 @@ def draw(c, path):
     w_status = d.textlength(status, font=sub_font)
     d.text(((W - w_status) / 2, 170), status, font=sub_font, fill=c['status'])
 
-    ver = 'version 1.3'
+    ver = version
     w_ver = d.textlength(ver, font=small_font)
     d.text(((W - w_ver) / 2, H - 32), ver, font=small_font, fill=c['ver'])
 
@@ -79,5 +79,7 @@ def draw(c, path):
     print('wrote %s %dx%d' % (path, W, H))
 
 
-draw(BLUE, 'splash_blue.png')
-draw(GREEN, 'splash_green.png')
+draw(BLUE, 'splash_blue.png', "Bluepencil's XenForo Thread Archiver",
+     'XENFORO THREAD ARCHIVER', 'version 1.4')
+draw(GREEN, 'splash_green.png', 'Xenforo Thread Manager',
+     'XENFORO THREAD MANAGER', 'version 1.4m')

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Exe, [string]$Shot = '')
+﻿param([Parameter(Mandatory=$true)][string]$Exe, [string]$Shot = '')
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;using System.Text;using System.Runtime.InteropServices;using System.Collections.Generic;
@@ -25,11 +25,11 @@ public class WM2 {
 $p = Start-Process $Exe -PassThru
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $found = $null
-$exePath = (Get-Process -Id $p.Id).Path
+$exeName = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
 while ($sw.Elapsed.TotalSeconds -lt 120) {
     $hit = [WM2]::All() | Where-Object {
-        $_.Title -cmatch "XenForo Thread (Archiver|Sequential Downloader)" -and
-        ((Get-Process -Id $_.Pid -ErrorAction SilentlyContinue).Path -ieq $exePath)
+        $_.Title -cmatch "Xen[Ff]oro Thread (Archiver|Sequential Downloader|Manager)" -and
+        ((Get-Process -Id $_.Pid -ErrorAction SilentlyContinue).ProcessName -match '^xenoforo-thread-(archiver|sequential-downloader|manager)')
     } | Select-Object -First 1
     if ($hit) { $found = $hit; break }
     Start-Sleep -Milliseconds 200
@@ -60,6 +60,6 @@ foreach ($pt in @(@{n='titlebar'; x=[int]($w*0.5); y=14}, @{n='body'; x=[int]($w
 }
 if ($Shot) { $bmp.Save($Shot, [System.Drawing.Imaging.ImageFormat]::Png); "SHOT $Shot" }
 $g.Dispose(); $bmp.Dispose()
-Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($exePath)) -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name $exeName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 "stopped"

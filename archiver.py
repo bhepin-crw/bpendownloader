@@ -43,10 +43,11 @@ if _webengine_proc:
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QLabel, QFileDialog, QMessageBox,
-    QProgressBar, QStyleFactory, QStyle, QSizePolicy, QCheckBox
+    QProgressBar, QStyleFactory, QStyle, QSizePolicy, QCheckBox,
+    QStyleOptionButton
 )
 from PyQt6.QtCore import QUrl, Qt, QTimer, QRect, QPoint, QSize, QLockFile, QDir
-from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QFont, QIcon, QPixmap
+from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QFont, QIcon, QPixmap, QPainterPath
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebEngineCore import QWebEnginePage
 
@@ -56,7 +57,7 @@ from bs4 import BeautifulSoup
 PAGE_CEILING = 5000
 
 # App version, shown in the archived footer.
-APP_VERSION = '1.3'
+APP_VERSION = '1.4'
 
 # Random pause between pages (ms). One value is drawn per page.
 DELAY_MIN_MS = 1500
@@ -268,6 +269,10 @@ def build_stylesheet(c=None):
                 color: %(label_text)s;
                 font: 8pt Tahoma;
             }
+            QCheckBox {
+                color: %(label_text)s;
+                font: 8pt Tahoma;
+            }
             QLineEdit {
                 background: #ffffff;
                 color: #000000;
@@ -334,17 +339,44 @@ def apply_theme(name):
     _COLORS = GREEN_THEME if name == 'green' else ROYALE_THEME
     return _COLORS
 
-CSS = '''
-:root { --bg: #0b0c10; --panel: #111318; --text: #e8eaed; --muted: #8b93a1; --line: #232a35; --accent: #4CAF50; --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --size: 14px; }
-html.light { --bg: #f5f5f5; --panel: #ffffff; --text: #1a1a1a; --muted: #555555; --line: #dddddd; --accent: #2e7d32; }
+
+class OutlineCheckBox(QCheckBox):
+    """Checkbox whose selected label gets a black outline."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.isChecked() or not self.text():
+            return
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        rect = self.style().subElementRect(
+            QStyle.SubElement.SE_CheckBoxContents, opt, self)
+        if not rect.isValid() or rect.isEmpty():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setFont(self.font())
+        metrics = painter.fontMetrics()
+        baseline = rect.y() + (rect.height() - metrics.height()) // 2 + metrics.ascent()
+        path = QPainterPath()
+        path.addText(rect.x(), baseline, self.font(), self.text())
+        pen = QPen(QColor('#000000'), 2.0)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.strokePath(path, pen)
+        painter.fillPath(path, QColor(_COLORS['label_text']))
+
+ARCHIVE_CSS_TEMPLATE = r"""
+:root { --bg: {{bg}}; --panel: {{panel}}; --line: {{line}}; --text: {{text}}; --muted: {{muted}}; --accent: {{accent}}; --accent-hover: {{accent_hover}}; --on-accent: {{on_accent}}; --link: {{link}}; --code-bg: {{code_bg}}; --focus: {{focus}}; --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --size: 14px; }
+html.light { --bg: {{lbg}}; --panel: {{lpanel}}; --line: {{lline}}; --text: {{ltext}}; --muted: {{lmuted}}; --accent: {{laccent}}; --accent-hover: {{laccent_hover}}; --on-accent: {{lon_accent}}; --link: {{llink}}; --code-bg: {{lcode_bg}}; --focus: {{lfocus}}; }
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--size); line-height: 1.45; }
 body { max-width: 900px; margin: 24px auto; padding: 0 16px; }
 header { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 8px; }
 h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: 0.4px; text-transform: uppercase; }
 .meta { color: var(--muted); font-size: 12px; }
-.meta a { color: var(--accent); text-decoration: underline; }
+.meta a { color: var(--link); text-decoration: underline; }
 .toolbar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; padding: 4px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 main { max-height: 75vh; overflow-y: auto; padding-right: 4px; }
 .toolbar .controls { display: flex; gap: 6px; align-items: center; }
 .toolbar select, .toolbar button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 4px 8px; font: 11px var(--font); cursor: pointer; }
@@ -352,20 +384,21 @@ main { max-height: 75vh; overflow-y: auto; padding-right: 4px; }
 .tm-filter { display: flex; gap: 6px; flex-wrap: wrap; }
 .tm-filter button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 4px 10px; font: 11px var(--font); cursor: pointer; }
 .tm-filter button:hover, .toolbar select:hover, .toolbar button:hover { border-color: var(--accent); }
-.tm-filter button.active { background: var(--accent); color: #000; border-color: var(--accent); }
-html.light .tm-filter button.active { color: #fff; }
+.tm-filter button.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.by-user { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.by-user select { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 4px 8px; font: 11px var(--font); cursor: pointer; }
 .post { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); margin: 0 0 14px; padding: 10px 14px; }
 .post-head { display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; font-size: 11.5px; }
 .post-author { color: var(--text); font-weight: bold; }
 .post-date { color: var(--muted); }
 .post-id { color: var(--muted); margin-left: auto; }
-.threadmark-badge { color: var(--accent); border: 1px solid var(--accent); padding: 1px 6px; font-size: 10.5px; }
+.threadmark-badge { color: var(--link); border: 1px solid var(--accent); padding: 1px 6px; font-size: 10.5px; }
 .threadmark-line { margin: 0 0 8px; text-align: left; }
 .post-body { color: var(--text); }
-.post-body a { color: var(--accent); text-decoration: underline; }
+.post-body a { color: var(--link); text-decoration: underline; }
 .post-body img { max-width: 100%; height: auto; display: block; margin: 6px 0; }
 .post-body blockquote { border-left: 2px solid var(--line); margin: 6px 0 6px 14px; padding-left: 10px; color: var(--muted); }
-.post-body code, .post-body pre { background: #0d0f15; padding: 2px 6px; font-family: inherit; font-size: 12px; }
+.post-body code, .post-body pre { background: var(--code-bg); padding: 2px 6px; font-family: inherit; font-size: 12px; }
 .post-body pre { padding: 8px 10px; overflow: auto; }
 .bbCodeBlock.block-collapse .block-content { display: none; }
 .bbCodeBlock.block-collapse .block-collapse-header { cursor: pointer; user-select: none; }
@@ -380,10 +413,52 @@ html.light .tm-filter button.active { color: #fff; }
 .bbCodeBlock--expandable.expanded .bbCodeBlock-expandLink { display: none; }
 .bbCodeBlock--expandable.expanded .bbCodeBlock-shrinkLink { display: block; }
 .bbCodeBlock--expandable .js-expandLink, .bbCodeBlock--expandable .bbCodeBlock-shrinkLink { cursor: pointer; }
+/* MODERATION */
+.mod-toolbar .controls { margin-left: auto; }
+.big-switch { width: 64px; height: 48px; min-width: 64px !important; padding: 3px 4px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1; color: var(--on-accent); background: var(--accent); border-color: var(--accent); margin-left: 4px; }
+.big-switch .arrow { font: bold 22px/1 var(--font); }
+.big-switch .sub { font: 10px/1.1 var(--font); }
+.big-switch:hover { background: var(--accent-hover); color: var(--on-accent); }
+.quote-btn { border-color: var(--accent) !important; color: var(--accent) !important; font-weight: bold; }
+.quote-btn:disabled { opacity: 0.45; cursor: default; border-color: var(--line) !important; color: var(--muted) !important; }
+.mod-post .post-head { align-items: center; }
+.post-select { display: inline-flex; align-items: center; cursor: pointer; margin-right: 2px; position: relative; }
+.post-select input { position: absolute; opacity: 0; width: 0; height: 0; }
+.post-select .box { width: 16px; height: 16px; border: 1px solid var(--accent); background: var(--bg); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; color: var(--accent); border-radius: 2px; }
+.post-select input:checked + .box { background: var(--accent); color: var(--on-accent); }
+.post-select input:checked + .box::after { content: "\2713"; font-weight: bold; }
+.post-select input:focus-visible + .box { outline: 2px solid var(--focus); outline-offset: 1px; }
+.quote-sheet { border: 1px solid var(--line); background: var(--panel); padding: 12px 14px; margin-top: 8px; }
+.quote-page-head { color: var(--muted); font-size: 11.5px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 10px; }
+.quote-editor { width: 100%; min-height: 320px; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 12px; font: 13px/1.5 Consolas, "Courier New", monospace; white-space: pre-wrap; }
+.quote-editor:focus { outline: none; border-color: var(--accent); }
+.quote-actions { display: flex; gap: 8px; margin-top: 10px; }
+.quote-actions button { padding: 6px 12px; font-size: 11px; font-weight: bold; border-color: var(--accent); color: var(--accent); }
+.quote-actions button:hover { background: var(--accent); color: var(--on-accent); }
+.quote-actions .preview-btn { margin-left: auto; }
+.quote-actions .preview-btn.active { background: var(--accent); color: var(--on-accent); }
+.quote-stage { position: relative; }
+.quote-stage.previewing .quote-editor { display: none; }
+.quote-stage:not(.previewing) .quote-preview { display: none; }
+.quote-preview { min-height: 320px; max-height: 460px; overflow-y: auto; border: 1px solid var(--line); background: var(--bg); padding: 12px 14px; line-height: 1.45; white-space: pre-wrap; }
+.quote-preview .preview-quote { border-left: 3px solid var(--accent); margin: 8px 0; padding: 2px 0 2px 10px; }
+.quote-preview .preview-quote .preview-quote { margin-left: 12px; border-left-color: var(--muted); }
+.quote-preview .preview-attr { color: var(--muted); font-size: 11px; margin-bottom: 4px; white-space: normal; }
+.quote-preview .preview-attr a { color: var(--link); text-decoration: underline; }
+.quote-preview strong, .quote-preview b { font-weight: bold; }
+.quote-preview em, .quote-preview i { font-style: italic; }
+.quote-preview u { text-decoration: underline; }
+.quote-preview s, .quote-preview del { text-decoration: line-through; }
+.quote-preview ul, .quote-preview ol { margin: 4px 0 4px 22px; padding: 0; }
+.quote-preview pre { margin: 4px 0; padding: 6px 8px; background: var(--code-bg); white-space: pre-wrap; }
+.quote-preview code { padding: 1px 4px; background: var(--code-bg); }
+.quote-preview img { max-width: 100%; }
+@media print { .post-select, #mod-quote-view { display: none !important; } }
+/* END MODERATION */
 hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 small { color: var(--muted); }
 @media print {
-  :root, html, html.light { --bg: #ffffff; --panel: #ffffff; --text: #000000; --muted: #444444; --line: #bbbbbb; --accent: #1a5c1a; }
+  :root, html, html.light { --bg: #ffffff; --panel: #ffffff; --line: #bbbbbb; --text: #000000; --muted: #444444; --accent: #1a5c1a; --accent-hover: #1a5c1a; --on-accent: #ffffff; --link: #1a5c1a; --code-bg: #f0f0f0; }
   html, body { background: #ffffff !important; color: #000000 !important; }
   body { max-width: none; margin: 0; padding: 0; }
   .toolbar, header .meta { display: none !important; }
@@ -398,15 +473,50 @@ small { color: var(--muted); }
   .bbCodeBlock--expandable .js-expandLink,
   .bbCodeBlock--expandable .bbCodeBlock-shrinkLink { display: none !important; }
 }
-'''
+"""
+
+ARCHIVE_PALETTES = {
+    'green': {
+        'bg': '#07130d', 'panel': '#0c2015', 'line': '#1b3b28', 'text': '#e6f4ea',
+        'muted': '#8fb39d', 'accent': '#4CAF50', 'accent_hover': '#66d46a',
+        'on_accent': '#07130d', 'link': '#66d978', 'code_bg': '#0a1a11', 'focus': '#6aa7ea',
+        'lbg': '#eef7ef', 'lpanel': '#ffffff', 'lline': '#c8e0cc', 'ltext': '#12261a',
+        'lmuted': '#526d59', 'laccent': '#2e7d32', 'laccent_hover': '#3f9a45',
+        'lon_accent': '#ffffff', 'llink': '#2e7d32', 'lcode_bg': '#e6efe7', 'lfocus': '#1f6fd0',
+    },
+    'blue': {
+        'bg': '#071426', 'panel': '#0c2038', 'line': '#1b3b67', 'text': '#e8f0fb',
+        'muted': '#8fa7c9', 'accent': '#3b8fe8', 'accent_hover': '#5aa9ff',
+        'on_accent': '#ffffff', 'link': '#66b3ff', 'code_bg': '#0a1a2e', 'focus': '#6aa7ea',
+        'lbg': '#eef4fc', 'lpanel': '#ffffff', 'lline': '#c7d8ec', 'ltext': '#10233b',
+        'lmuted': '#516a86', 'laccent': '#1f6fd0', 'laccent_hover': '#3b8fe8',
+        'lon_accent': '#ffffff', 'llink': '#1f6fd0', 'lcode_bg': '#e2ecf8', 'lfocus': '#1f6fd0',
+    },
+}
+
+
+def archive_css(theme='green', moderation=True):
+    palette = ARCHIVE_PALETTES.get(theme, ARCHIVE_PALETTES['green'])
+    css = ARCHIVE_CSS_TEMPLATE
+    if not moderation:
+        a = css.find('/* MODERATION */')
+        b = css.find('/* END MODERATION */')
+        if a >= 0 and b >= 0:
+            css = css[:a] + css[b + len('/* END MODERATION */'):]
+    for key, value in palette.items():
+        css = css.replace('{{%s}}' % key, value)
+    return css
+
+
+CSS = archive_css('green')
 
 
 def escape(s):
     s = str(s or '')
-    return (s.replace('&', '&')
-             .replace('<', '<')
-             .replace('>', '>')
-             .replace('"', '"')
+    return (s.replace('&', '&amp;')
+             .replace('<', '&lt;')
+             .replace('>', '&gt;')
+             .replace('"', '&quot;')
              .replace("'", '&#039;'))
 
 
@@ -433,23 +543,34 @@ def exe_name():
 
 
 def is_sequential_build():
-    return 'sequential' in exe_name() or 'downloader' in exe_name()
+    return ('sequential' in exe_name() or 'downloader' in exe_name()
+            or 'manager' in exe_name())
+
+
+def app_version():
+    return APP_VERSION + 'm' if is_sequential_build() else APP_VERSION
 
 
 def app_heading():
     """In-window heading. The EXE file name selects the product label, so the
-    archiver build and the sequential downloader build are separate files that
-    never overwrite each other."""
+    archiver build and the manager build are separate files that never
+    overwrite each other."""
     if is_sequential_build():
-        return 'XENFORO THREAD SEQUENTIAL DOWNLOADER'
+        return 'Xenforo Thread Manager'
     return "Bluepencil's XenForo Thread Archiver"
 
 
 def app_window_title():
     """Window title and title bar caption. Follows the same file name rule."""
     if is_sequential_build():
-        return 'XenForo Thread Sequential Downloader v.1.3'
-    return 'XenForo Thread Archiver v.1.3'
+        return 'Xenforo Thread Manager v.%s' % app_version()
+    return 'XenForo Thread Archiver v.%s' % app_version()
+
+
+def app_footer_name():
+    if is_sequential_build():
+        return 'Xenforo Thread Manager'
+    return 'xenoforo-thread-archiver'
 
 
 CHANGELOG = '''--------------------
@@ -468,6 +589,9 @@ Threadmarks only now reads the threadmarks index and downloads just the pages th
 
 1.3
 Fixed threadmarks-only runs stopping on a failed page load. They now retry, then fall back to downloading the whole thread and keeping only threadmarked posts. Also ignores foreign/global threadmark index links, strips post fragments from page links, follows rel=next pagination, and resets retry counts on successful index pages.
+
+1.4
+Blue build is XenForo Thread Archiver v.1.4. Green build is renamed Xenforo Thread Manager v.1.4m.
 --------------------'''
 
 
@@ -863,6 +987,20 @@ def extract_posts_from_html(html, page_url):
                 el.decompose()
         author_el = art.select_one('.message-name .username, .message-user .username, .u-xfUsername, [data-author]')
         author = author_el.get_text(strip=True) if author_el else 'Unknown'
+        member_id = ''
+        for el in (author_el, art.select_one('.message-name a.username, .message-user a.username')):
+            if not el:
+                continue
+            for attr in ('data-user-id', 'data-member-id'):
+                if el.get(attr):
+                    member_id = re.sub(r'\D', '', str(el.get(attr)))
+                    break
+            if not member_id:
+                hm = re.search(r'/members/(?:[^/?#]+\.)?(\d+)', el.get('href') or '')
+                if hm:
+                    member_id = hm.group(1)
+            if member_id:
+                break
         time_el = art.select_one('time')
         date = ''
         if time_el:
@@ -883,8 +1021,14 @@ def extract_posts_from_html(html, page_url):
             tm_title_el = art.select_one('.threadmarkLabel')
             threadmark_title = tm_title_el.get_text(strip=True) if tm_title_el else ''
 
+        # Quote attribution links must stay live when the archive is opened locally.
+        for link in content.select('a.bbCodeBlock-sourceJump[href]'):
+            href = link.get('href') or ''
+            if href and not re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I):
+                link['href'] = urljoin(page_url or '', href)
         posts.append({
-            'page': page_url, 'author': author, 'date': date, 'id': pid, 'html': str(content),
+            'page': page_url, 'author': author, 'date': date, 'id': pid,
+            'member_id': member_id, 'html': str(content),
             'threadmark': threadmark, 'threadmark_title': threadmark_title,
         })
     return posts
@@ -900,8 +1044,33 @@ def page_url(base, n):
     return urlunparse((u.scheme, u.netloc, path, u.params, u.query, u.fragment))
 
 
-def build_archive_html(title, base_str, total, posts, archived_at, version=APP_VERSION):
-    # Threadmark categories present in this archive, in first-seen order.
+def clamp_page_range(raw_from, raw_to, total):
+    """Clamp a requested page range to 1..total. Blank/zero/invalid
+    from becomes 1; blank/zero/invalid to becomes total."""
+    total = max(1, int(total or 1))
+
+    def parse(raw, default):
+        text = str(raw or '').strip()
+        if not re.match(r'^\d+$', text):
+            return default
+        value = int(text)
+        if value <= 0:
+            return default
+        return min(value, total)
+
+    start = parse(raw_from, 1)
+    end = parse(raw_to, total)
+    return start, end
+
+
+def build_archive_html(title, base_str, total, posts, archived_at, version=None, moderation=None):
+    if version is None:
+        version = app_version()
+    if moderation is None:
+        moderation = is_sequential_build()
+    theme = 'green' if is_sequential_build() else 'blue'
+    css = archive_css(theme, moderation)
+
     categories = []
     seen_cats = set()
     for p in posts:
@@ -910,18 +1079,39 @@ def build_archive_html(title, base_str, total, posts, archived_at, version=APP_V
             seen_cats.add(c)
             categories.append(c)
 
+    users = []
+    seen_users = set()
+    for p in posts:
+        author = (p.get('author') or 'Unknown').strip() or 'Unknown'
+        if author not in seen_users:
+            seen_users.add(author)
+            users.append(author)
+
     rows = []
     for i, p in enumerate(posts, 1):
         cat = (p.get('threadmark') or '').strip()
         tm_title = (p.get('threadmark_title') or '').strip()
+        author = (p.get('author') or 'Unknown').strip() or 'Unknown'
+        pid_num = post_id_of(p.get('id'))
+        member_id = str(p.get('member_id') or '')
         badge = ''
         if cat:
             badge = ('<span class="threadmark-badge">%s%s</span>'
                      % (escape(cat),
                         (': ' + escape(tm_title)) if tm_title else ''))
+        select = ''
+        if moderation:
+            select = (
+                '<label class="post-select" title="Select post for quoting">'
+                '<input type="checkbox" class="mod-check" data-pid="%s" '
+                'aria-label="Select post %s by %s"><span class="box"></span></label>'
+                % (escape(pid_num), escape(pid_num), escape(author))
+            )
         rows.append(
-            '<div class="post" id="post-%d" data-category="%s">'
+            '<div class="%s" id="post-%d" data-category="%s" data-author="%s" '
+            'data-pid="%s" data-member-id="%s">'
             '<div class="post-head">'
+            '%s'
             '<span class="post-author">%s</span>'
             '<span class="post-date">%s</span>'
             '%s'
@@ -929,24 +1119,44 @@ def build_archive_html(title, base_str, total, posts, archived_at, version=APP_V
             '%s'
             '<div class="post-body">%s</div>'
             '</div>' % (
-                i, escape(cat),
-                escape(p['author']), escape(p['date']),
-                ('<span class="post-id">#%s</span>' % escape(p['id'])) if p['id'] else '',
+                'post mod-post' if moderation else 'post',
+                i, escape(cat), escape(author), escape(pid_num), escape(member_id),
+                select,
+                escape(author), escape(p['date']),
+                ('<span class="post-id">#%s</span>' % escape(p['id'])) if p.get('id') else '',
                 ('<div class="threadmark-line">%s</div>' % badge) if badge else '',
                 p['html'],
             )
         )
 
-    filter_bar = ''
+    filter_parts = []
     if categories:
         btns = ['<button type="button" data-cat="all" class="active">All</button>']
         for c in categories:
             btns.append('<button type="button" data-cat="%s">%s</button>'
                         % (escape(c), escape(c)))
-        filter_bar = ('<div class="tm-filter" id="tm-filter">%s</div>'
-                      % ''.join(btns))
+        filter_parts.append('<div class="tm-filter" id="tm-filter">%s</div>'
+                            % ''.join(btns))
+    user_opts = ['<option value="all">All users</option>']
+    for u in users:
+        user_opts.append('<option value="%s">%s</option>' % (escape(u), escape(u)))
+    filter_parts.append(
+        '<span class="by-user">By user: '
+        '<select id="authorSel" aria-label="By user">%s</select></span>'
+        % ''.join(user_opts))
+    filters_html = '<div class="filters">%s</div>' % ''.join(filter_parts)
+
+    quote_btn = ''
+    switch_btn = ''
+    if moderation:
+        quote_btn = ('<button type="button" class="quote-btn" id="modQuoteBtn" '
+                     'disabled>QUOTE (0)</button>')
+        switch_btn = ('<button type="button" class="big-switch" id="modSwitch" '
+                      'title="Open QUOTE MANAGEMENT"><span class="arrow">&gt;</span>'
+                      '<span class="sub">quotes</span></button>')
 
     controls = ('<div class="controls">'
+                '%s'
                 '<select id="fontSel" aria-label="Font">'
                 '<option value="system">System (SB)</option>'
                 '<option value="consolas">Consolas</option>'
@@ -962,88 +1172,310 @@ def build_archive_html(title, base_str, total, posts, archived_at, version=APP_V
                 '<option value="11">11</option>'
                 '<option value="12">12</option>'
                 '<option value="14" selected>14</option>'
-                '<option value="14">14</option>'
                 '<option value="16">16</option>'
                 '<option value="18">18</option>'
                 '<option value="20">20</option>'
                 '</select>'
-                '<button type="button" id="themeToggle" title="Toggle theme">&#9790;</button>'
-                '</div>')
+                '<button type="button" id="themeToggle" title="Toggle theme">&#9728;</button>'
+                '%s'
+                '</div>') % (quote_btn, switch_btn)
 
-    toolbar = '<div class="toolbar">%s%s</div>' % (filter_bar, controls)
+    toolbar = '<div class="%s">%s%s</div>' % (
+        'toolbar mod-toolbar' if moderation else 'toolbar', filters_html, controls)
 
-    script = ('<script>'
-              'var FONTS={system:"system-ui,-apple-system,BlinkMacSystemFont,\\"Segoe UI\\",Roboto,\\"Helvetica Neue\\",Arial,sans-serif",'
-              'consolas:"Consolas,\\"Courier New\\",monospace",'
-              'courier:"\\"Courier New\\",Courier,monospace",'
-              'roboto:"Roboto,\\"Helvetica Neue\\",Arial,sans-serif",'
-              'inter:"Inter,\\"Helvetica Neue\\",Arial,sans-serif",'
-              'literata:"Literata,Georgia,serif",'
-              'atkinson:"\\"Atkinson Hyperlegible\\",Arial,sans-serif",'
-              'opendyslexic:"\\"OpenDyslexic\\",Arial,sans-serif",'
-              'jetbrains:"\\"JetBrains Mono\\",Consolas,monospace"};'
-              '(function(){'
-              'var root=document.documentElement;'
-              'function setTheme(t){root.classList.toggle("light",t==="light");localStorage.setItem("archiver-theme",t);var b=document.getElementById("themeToggle");if(b)b.textContent=(t==="light")?"\\u2600":"\\u263E";}'
-              'function setFont(k){root.style.setProperty("--font",FONTS[k]||FONTS.system);localStorage.setItem("archiver-font",k);}'
-              'function setSize(n){root.style.setProperty("--size",n+"px");localStorage.setItem("archiver-size",n);}'
-              'var t=localStorage.getItem("archiver-theme")||"dark";setTheme(t);'
-              'var f=localStorage.getItem("archiver-font")||"system";setFont(f);var fs=document.getElementById("fontSel");if(fs)fs.value=f;'
-              'var s=localStorage.getItem("archiver-size")||"14";setSize(s);var ss=document.getElementById("sizeSel");if(ss)ss.value=s;'
-              'var tt=document.getElementById("themeToggle");if(tt)tt.addEventListener("click",function(){setTheme(root.classList.contains("light")?"dark":"light");});'
-              'var fs2=document.getElementById("fontSel");if(fs2)fs2.addEventListener("change",function(){setFont(fs2.value);});'
-              'var ss2=document.getElementById("sizeSel");if(ss2)ss2.addEventListener("change",function(){setSize(ss2.value);});'
-              'var bar=document.getElementById("tm-filter");'
-              'if(bar){var btns=bar.querySelectorAll("button[data-cat]");var posts=document.querySelectorAll(".post");'
-              'function apply(cat){posts.forEach(function(p){var c=p.getAttribute("data-category")||"";p.style.display=(cat==="all"||c===cat)?"":"none";});'
-              'btns.forEach(function(b){b.classList.toggle("active",b.getAttribute("data-cat")===cat);});}'
-              'btns.forEach(function(b){b.addEventListener("click",function(){apply(b.getAttribute("data-cat"));});});}'
-              'document.querySelectorAll(".bbCodeBlock.block-collapse .block-collapse-header").forEach(function(h){'
-              'h.style.cursor="pointer";'
-              'h.addEventListener("click",function(){'
-              'var block=h.closest(".bbCodeBlock");'
-              'var content=block?block.querySelector(".block-content"):null;'
-              'var explain=h.querySelector(".block-explain");'
-              'if(!content)return;'
-              'var open=content.style.display!=="block";'
-              'content.style.display=open?"block":"none";'
-              'if(explain)explain.textContent=open?"Click to collapse":"Click to expand";'
-              '});});'
-              'document.querySelectorAll(".bbCodeSpoiler-button").forEach(function(btn){'
-              'btn.addEventListener("click",function(){'
-              'var content=btn.nextElementSibling;'
-              'while(content&&content.nodeType!==1)content=content.nextElementSibling;'
-              'while(content&&!content.classList.contains("bbCodeSpoiler-content"))content=content.nextElementSibling;'
-              'if(!content)return;'
-              'var open=content.style.display!=="block";'
-              'content.style.display=open?"block":"none";'
-              '});});'
-              'document.querySelectorAll(".bbCodeBlock--expandable .js-expandLink").forEach(function(el){'
-              'el.addEventListener("click",function(e){e.preventDefault();var block=el.closest(".bbCodeBlock");if(block)block.classList.add("expanded");});});'
-              'document.querySelectorAll(".bbCodeBlock--expandable .bbCodeBlock-shrinkLink").forEach(function(el){'
-              'el.addEventListener("click",function(e){e.preventDefault();var block=el.closest(".bbCodeBlock");if(block)block.classList.remove("expanded");});});'
-              '})();</script>')
+    basic_script = (
+        'var FONTS={system:"system-ui,-apple-system,BlinkMacSystemFont,\\"Segoe UI\\",Roboto,\\"Helvetica Neue\\",Arial,sans-serif",'
+        'consolas:"Consolas,\\"Courier New\\",monospace",'
+        'courier:"\\"Courier New\\",Courier,monospace",'
+        'roboto:"Roboto,\\"Helvetica Neue\\",Arial,sans-serif",'
+        'inter:"Inter,\\"Helvetica Neue\\",Arial,sans-serif",'
+        'literata:"Literata,Georgia,serif",'
+        'atkinson:"\\"Atkinson Hyperlegible\\",Arial,sans-serif",'
+        'opendyslexic:"\\"OpenDyslexic\\",Arial,sans-serif",'
+        'jetbrains:"\\"JetBrains Mono\\",Consolas,monospace"};'
+        '(function(){'
+        'var root=document.documentElement;'
+        'function setTheme(t){root.classList.toggle("light",t==="light");localStorage.setItem("archiver-theme",t);var b=document.getElementById("themeToggle");if(b)b.textContent=(t==="light")?"\\u2600":"\\u263E";}'
+        'function setFont(k){root.style.setProperty("--font",FONTS[k]||FONTS.system);localStorage.setItem("archiver-font",k);}'
+        'function setSize(n){root.style.setProperty("--size",n+"px");localStorage.setItem("archiver-size",n);}'
+        'var t=localStorage.getItem("archiver-theme")||"light";setTheme(t);'
+        'var f=localStorage.getItem("archiver-font")||"system";setFont(f);var fs=document.getElementById("fontSel");if(fs)fs.value=f;'
+        'var s=localStorage.getItem("archiver-size")||"14";setSize(s);var ss=document.getElementById("sizeSel");if(ss)ss.value=s;'
+        'var tt=document.getElementById("themeToggle");if(tt)tt.addEventListener("click",function(){setTheme(root.classList.contains("light")?"dark":"light");});'
+        'var fs2=document.getElementById("fontSel");if(fs2)fs2.addEventListener("change",function(){setFont(fs2.value);});'
+        'var ss2=document.getElementById("sizeSel");if(ss2)ss2.addEventListener("change",function(){setSize(ss2.value);});'
+        'var bar=document.getElementById("tm-filter");'
+        'var authorSel=document.getElementById("authorSel");'
+        'var allPosts=document.querySelectorAll(".post");'
+        'var activeCat="all";var activeAuthor="all";'
+        'function applyFilters(){allPosts.forEach(function(p){var c=p.getAttribute("data-category")||"";var a=p.getAttribute("data-author")||"";var ok=(activeCat==="all"||c===activeCat)&&(activeAuthor==="all"||a===activeAuthor);p.style.display=ok?"":"none";});}'
+        'if(bar){var btns=bar.querySelectorAll("button[data-cat]");btns.forEach(function(b){b.addEventListener("click",function(){activeCat=b.getAttribute("data-cat");btns.forEach(function(x){x.classList.toggle("active",x===b);});applyFilters();});});}'
+        'if(authorSel){authorSel.addEventListener("change",function(){activeAuthor=authorSel.value;applyFilters();});}'
+        'document.querySelectorAll(".bbCodeBlock.block-collapse .block-collapse-header").forEach(function(h){'
+        'h.style.cursor="pointer";'
+        'h.addEventListener("click",function(){'
+        'var block=h.closest(".bbCodeBlock");'
+        'var content=block?block.querySelector(".block-content"):null;'
+        'var explain=h.querySelector(".block-explain");'
+        'if(!content)return;'
+        'var open=content.style.display!=="block";'
+        'content.style.display=open?"block":"none";'
+        'if(explain)explain.textContent=open?"Click to collapse":"Click to expand";'
+        '});});'
+        'document.querySelectorAll(".bbCodeSpoiler-button").forEach(function(btn){'
+        'btn.addEventListener("click",function(){'
+        'var content=btn.nextElementSibling;'
+        'while(content&&content.nodeType!==1)content=content.nextElementSibling;'
+        'while(content&&!content.classList.contains("bbCodeSpoiler-content"))content=content.nextElementSibling;'
+        'if(!content)return;'
+        'var open=content.style.display!=="block";'
+        'content.style.display=open?"block":"none";'
+        '});});'
+        'document.querySelectorAll(".bbCodeBlock--expandable .js-expandLink").forEach(function(el){'
+        'el.addEventListener("click",function(e){e.preventDefault();var block=el.closest(".bbCodeBlock");if(block)block.classList.add("expanded");});});'
+        'document.querySelectorAll(".bbCodeBlock--expandable .bbCodeBlock-shrinkLink").forEach(function(el){'
+        'el.addEventListener("click",function(e){e.preventDefault();var block=el.closest(".bbCodeBlock");if(block)block.classList.remove("expanded");});});'
+        '})();'
+    )
 
-    return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+    mod_script = ''
+    mod_main = ''
+    if moderation:
+        mod_main = (
+            '<main id="mod-posts">' + ''.join(rows) + '</main>'
+            '<main id="mod-quote-view" style="display:none;">'
+            '<div class="quote-sheet">'
+            '<div class="quote-page-head"><span>QUOTE MANAGEMENT</span>'
+            '<span id="modQuoteCount"></span></div>'
+            '<div class="quote-stage" id="modQuoteStage">'
+            '<textarea class="quote-editor" id="modQuoteEditor" spellcheck="false" '
+            'aria-label="QUOTE MANAGEMENT editor"></textarea>'
+            '<div class="quote-preview" id="modQuotePreview"></div>'
+            '</div>'
+            '<div class="quote-actions">'
+            '<button type="button" id="modCopy">COPY TO CLIPBOARD</button>'
+            '<button type="button" id="modSave">SAVE AS TXT</button>'
+            '<button type="button" id="modPreview" class="preview-btn" '
+            'aria-pressed="false">PREVIEW</button>'
+            '</div>'
+            '</div>'
+            '</main>'
+        )
+        mod_script = r"""
+(function(){
+  var checks=document.querySelectorAll('.mod-check');
+  var quoteBtn=document.getElementById('modQuoteBtn');
+  var switchBtn=document.getElementById('modSwitch');
+  var archiveView=document.getElementById('mod-posts');
+  var quoteView=document.getElementById('mod-quote-view');
+  var editor=document.getElementById('modQuoteEditor');
+  var quoteCountEl=document.getElementById('modQuoteCount');
+  var copyBtn=document.getElementById('modCopy');
+  var saveBtn=document.getElementById('modSave');
+  var previewBtn=document.getElementById('modPreview');
+  var previewStage=document.getElementById('modQuoteStage');
+  var previewBox=document.getElementById('modQuotePreview');
+  var previewOn=false;
+  var combinedQuote='';
+  var quoteCount=0;
+  var inQuoteView=false;
+  function livePostUrl(pid){
+    try{var meta=document.querySelector('.meta a');if(meta){var u=new URL(meta.href);return u.origin+'/goto/post?id='+encodeURIComponent(pid);}}catch(e){}
+    return '/goto/post?id='+encodeURIComponent(pid);
+  }
+  function checkedIds(){
+    return Array.prototype.slice.call(checks).filter(function(c){return c.checked;}).map(function(c){return c.getAttribute('data-pid');});
+  }
+  function checkedPosts(){
+    return Array.prototype.slice.call(checks).filter(function(c){return c.checked;}).map(function(c){return c.closest('.mod-post');});
+  }
+  function quoteAttrFromBlock(el){
+    var name=el.getAttribute('data-quote')||'';
+    var postMatch=/post:\s*(\d+)/.exec(el.getAttribute('data-source')||'');
+    var memberMatch=/member:\s*(\d+)/.exec(el.getAttribute('data-attributes')||'');
+    var parts=[];if(name)parts.push(name);if(postMatch)parts.push('post: '+postMatch[1]);if(memberMatch)parts.push('member: '+memberMatch[1]);
+    return parts.join(', ');
+  }
+  function nodeToBbcode(node){
+    var out='';
+    Array.prototype.forEach.call(node.childNodes,function(child){
+      if(child.nodeType===3){if(/^\s*$/.test(child.nodeValue))return;out+=child.nodeValue;}
+      else if(child.nodeType===1){
+        var tag=child.tagName.toLowerCase();
+        if(tag==='blockquote'&&child.classList.contains('bbCodeBlock--quote')){
+          var content=child.querySelector('.bbCodeBlock-expandContent, .bbCodeBlock-content')||child;
+          out+='[QUOTE="'+quoteAttrFromBlock(child)+'"]\n'+nodeToBbcode(content).trim()+'\n[/QUOTE]\n';
+        }else if(tag==='p'){var text=nodeToBbcode(child).trim();if(text)out+=text+'\n';}
+        else if(tag==='br'){out+='\n';}
+        else if(tag==='strong'||tag==='b'){out+='[B]'+nodeToBbcode(child)+'[/B]';}
+        else if(tag==='em'||tag==='i'){out+='[I]'+nodeToBbcode(child)+'[/I]';}
+        else if(tag==='u'){out+='[U]'+nodeToBbcode(child)+'[/U]';}
+        else if(tag==='s'||tag==='strike'||tag==='del'){out+='[S]'+nodeToBbcode(child)+'[/S]';}
+        else if(tag==='a'){var href=child.getAttribute('href')||'';var label=nodeToBbcode(child).trim();if(href)out+=label&&label!==href?"[URL='"+href+"']"+label+'[/URL]':'[URL]'+href+'[/URL]';else out+=label;}
+        else if(tag==='img'){var src=child.getAttribute('src')||child.getAttribute('data-src')||'';if(src)out+='[IMG]'+src+'[/IMG]';}
+        else if(tag==='ul'||tag==='ol'){var items=nodeToBbcode(child).trim();if(items)out+='[LIST]\n'+items+'\n[/LIST]\n';}
+        else if(tag==='li'){out+='[*]'+nodeToBbcode(child).trim()+'\n';}
+        else if(tag==='pre'){var code=child.textContent.replace(/\s+$/,'');if(code)out+='[CODE]'+code+'[/CODE]\n';}
+        else if(tag==='code'){out+='[ICODE]'+child.textContent+'[/ICODE]';}
+        else{out+=nodeToBbcode(child);}
+      }
+    });
+    return out;
+  }
+  function buildPostQuote(postEl){
+    var name=postEl.getAttribute('data-author')||'';
+    var pid=postEl.getAttribute('data-pid')||'';
+    var mid=postEl.getAttribute('data-member-id')||'';
+    var attr=name+', post: '+pid+(mid?', member: '+mid:'');
+    var body=postEl.querySelector('.post-body');
+    return '[QUOTE="'+attr+'"]\n'+nodeToBbcode(body).trim()+'\n[/QUOTE]';
+  }
+  function updateQuoteBtn(){
+    var n=checkedIds().length;
+    quoteBtn.textContent='QUOTE ('+n+')';
+    quoteBtn.disabled=inQuoteView||n===0;
+  }
+  function updateSwitch(){
+    switchBtn.disabled=false;
+    switchBtn.querySelector('.arrow').textContent=inQuoteView?'<':'>';
+    switchBtn.querySelector('.sub').textContent=inQuoteView?'thread':'quotes';
+    switchBtn.title=inQuoteView?'Back to thread':'Open QUOTE MANAGEMENT';
+  }
+  function showArchive(){
+    inQuoteView=false;archiveView.style.display='';quoteView.style.display='none';
+    updateQuoteBtn();updateSwitch();
+  }
+  function buildFromChecked(){
+    var selected=checkedPosts();if(!selected.length)return false;
+    quoteCount=selected.length;combinedQuote=selected.map(buildPostQuote).join('\n\n');return true;
+  }
+  function showQuote(){
+    inQuoteView=true;archiveView.style.display='none';quoteView.style.display='';
+    editor.value=combinedQuote;updatePreview();
+    quoteCountEl.textContent=quoteCount+(quoteCount===1?' quote':' quotes');
+    updateQuoteBtn();updateSwitch();
+  }
+  checks.forEach(function(c){c.addEventListener('change',updateQuoteBtn);});
+  quoteBtn.addEventListener('click',function(){if(buildFromChecked())showQuote();});
+  switchBtn.addEventListener('click',function(){
+    if(inQuoteView){showArchive();}else{if(!combinedQuote)buildFromChecked();showQuote();}
+  });
+  function parseQuoteAttr(value){
+    var m=/^(.*?),\s*post:\s*(\d+)(?:,\s*member:\s*(\d+))?(?:,\s*expand:\s*([a-z]+))?$/i.exec(value||'');
+    if(!m)return {name:value||'',post:'',member:''};
+    return {name:m[1],post:m[2],member:m[3]||''};
+  }
+  function unquote(value){
+    value=value||'';
+    if(value.length>=2&&((value.charAt(0)==='"'&&value.charAt(value.length-1)==='"')||(value.charAt(0)==="'"&&value.charAt(value.length-1)==="'"))){return value.slice(1,-1);}
+    return value;
+  }
+  function renderPreview(text){
+    previewBox.innerHTML='';
+    var tagRe=/\[(\/?)([A-Z*]+)(?:=("[^"]*"|'[^']*'|[^\]]*))?\]/gi;
+    var stack=[{el:previewBox,tag:'ROOT'}];var last=0;var m;
+    function current(){return stack[stack.length-1];}
+    function appendText(str){str=str.replace(/^\n+|\n+$/g,'');if(str)current().el.appendChild(document.createTextNode(str));}
+    function appendElement(el,tag){current().el.appendChild(el);stack.push({el:el,tag:tag});}
+    while((m=tagRe.exec(text))){
+      appendText(text.slice(last,m.index));
+      var closing=m[1]==='/';var tag=m[2].toUpperCase();var attr=unquote(m[3]);
+      if(tag==='*'&&!closing){
+        while(stack.length>1&&current().tag!=='LIST')stack.pop();
+        if(current().tag==='LIST'){var li=document.createElement('li');current().el.appendChild(li);stack.push({el:li,tag:'LI'});}
+        else{current().el.appendChild(document.createTextNode(m[0]));}
+      }else if(closing){
+        var found=-1;for(var i=stack.length-1;i>0;i--){if(stack[i].tag===tag){found=i;break;}}
+        if(found>0){var closingEntry=stack[found];stack.length=found;if(closingEntry.tag==='BAREURL'){closingEntry.el.href=closingEntry.el.textContent.trim();}}
+        else{current().el.appendChild(document.createTextNode(m[0]));}
+      }else if(tag==='QUOTE'){
+        var info=parseQuoteAttr(attr);var q=document.createElement('blockquote');
+        q.className='preview-quote bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch';
+        if(info.name)q.setAttribute('data-quote',info.name);
+        if(info.post)q.setAttribute('data-source','post: '+info.post);
+        if(info.member)q.setAttribute('data-attributes','member: '+info.member);
+        if(info.name||info.post){
+          var title=document.createElement('div');title.className='preview-attr bbCodeBlock-title';
+          if(info.post){var a=document.createElement('a');a.href=livePostUrl(info.post);a.target='_blank';a.rel='noopener';a.className='bbCodeBlock-sourceJump';a.setAttribute('data-xf-click','attribution');a.setAttribute('data-content-selector','#post-'+info.post);a.textContent=info.name+' said:';title.appendChild(a);}
+          else{title.textContent=info.name;}
+          q.appendChild(title);
+        }
+        appendElement(q,'QUOTE');
+      }else if(tag==='B'){appendElement(document.createElement('strong'),'B');}
+      else if(tag==='I'){appendElement(document.createElement('em'),'I');}
+      else if(tag==='U'){appendElement(document.createElement('u'),'U');}
+      else if(tag==='S'){appendElement(document.createElement('s'),'S');}
+      else if(tag==='URL'){
+        var link=document.createElement('a');link.target='_blank';link.rel='noopener';
+        if(attr){link.href=attr;appendElement(link,'URL');}else{appendElement(link,'BAREURL');}
+      }else if(tag==='IMG'){
+        var closeImg=/\[\/IMG\]/i.exec(text.slice(tagRe.lastIndex));
+        if(closeImg){var img=document.createElement('img');img.src=text.slice(tagRe.lastIndex,tagRe.lastIndex+closeImg.index).trim();previewBox.appendChild(img);tagRe.lastIndex+=closeImg.index+closeImg[0].length;}
+        else{current().el.appendChild(document.createTextNode(m[0]));}
+      }else if(tag==='LIST'){appendElement(document.createElement(attr==='1'?'ol':'ul'),'LIST');}
+      else if(tag==='CODE'||tag==='PRE'){appendElement(document.createElement('pre'),'CODE');}
+      else if(tag==='ICODE'){appendElement(document.createElement('code'),'ICODE');}
+      else{current().el.appendChild(document.createTextNode(m[0]));}
+      last=tagRe.lastIndex;
+    }
+    appendText(text.slice(last));
+    Array.prototype.forEach.call(previewBox.querySelectorAll('a[href=""]'),function(a){a.href=a.textContent.trim();});
+  }
+  function updatePreview(){if(previewOn)renderPreview(editor.value);}
+  editor.addEventListener('input',function(){combinedQuote=editor.value;updatePreview();});
+  previewBtn.addEventListener('click',function(){
+    previewOn=!previewOn;previewStage.classList.toggle('previewing',previewOn);
+    previewBtn.classList.toggle('active',previewOn);
+    previewBtn.setAttribute('aria-pressed',previewOn?'true':'false');updatePreview();
+  });
+  copyBtn.addEventListener('click',function(){
+    var text=editor.value;
+    function done(){var old=copyBtn.textContent;copyBtn.textContent='COPIED';setTimeout(function(){copyBtn.textContent=old;},1200);}
+    function fallback(){editor.focus();editor.select();try{document.execCommand('copy');}catch(e){}done();}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,fallback);}else{fallback();}
+  });
+  function quoteSaveFileName(){
+    var h1=document.querySelector('header h1');var title=h1?h1.textContent.replace(/^thread archive of\s*/i,'').trim():'thread';
+    var meta=document.querySelector('.meta');var date='';var m=meta?/Archived:\s*(\d{4}-\d{2}-\d{2})/.exec(meta.textContent):null;
+    if(m){date=m[1];}else{var d=new Date();date=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+    var name=(title+' '+date).replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+    return (name||'quote-management')+'.txt';
+  }
+  saveBtn.addEventListener('click',function(){
+    var blob=new Blob([editor.value],{type:'text/plain'});var a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=quoteSaveFileName();
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+  });
+  showArchive();
+})();
+"""
+        script = '<script>' + basic_script + mod_script + '</script>'
+        main_html = mod_main
+    else:
+        script = '<script>' + basic_script + '</script>'
+        main_html = '<main id="posts">' + ''.join(rows) + '</main>'
+
+    return ('<!DOCTYPE html><html lang="en" class="light"><head><meta charset="utf-8">'
             '<title>Archive: %s</title><style>%s</style></head><body>'
             '<header><h1>Thread Archive of %s</h1>'
             '<div class="meta">Source: <a href="%s" target="_blank" rel="noopener">%s</a> '
             '&middot; Pages: %d &middot; Posts: %d &middot; Archived: %s</div>'
-            '</header>%s<main>%s</main>%s'
+            '</header>%s%s%s'
             '<footer style="margin-top:26px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px;">'
-            'Generated by xenoforo-thread-archiver version %s</footer>'
+            'Generated by %s version %s</footer>'
             '</body></html>') % (
-        escape(title), CSS, escape(title), escape(base_str), escape(base_str), total, len(posts), archived_at,
-        toolbar, ''.join(rows), script, version
+        escape(title), css, escape(title), escape(base_str), escape(base_str),
+        total, len(posts), archived_at, toolbar, main_html, script,
+        app_footer_name(), version
     )
-
 
 def escape(s):
     s = str(s or '')
-    return (s.replace('&', '&')
-             .replace('<', '<')
-             .replace('>', '>')
-             .replace('"', '"')
+    return (s.replace('&', '&amp;')
+             .replace('<', '&lt;')
+             .replace('>', '&gt;')
+             .replace('"', '&quot;')
              .replace("'", '&#039;'))
 
 
@@ -1422,6 +1854,10 @@ class ArchiverWindow(QMainWindow):
         self._run_token = 0          # invalidates callbacks of an aborted run
         self._page_started_at = None  # when the current page request was issued
         self._regrab_attempted = False  # one re-grab before declaring a challenge
+        self._range_mode = False      # Pages variant of Download All is active
+        self._range_start = 1         # first requested page number
+        self._range_end = 1           # last requested page number
+        self._thread_pages = 1        # detected total thread pages
         self._page_cycles = []        # measured seconds per page
         self._load_started_at = None  # browser loadStarted timestamp
         self._load_duration = None    # seconds for the last completed page load
@@ -1478,6 +1914,10 @@ class ArchiverWindow(QMainWindow):
         self._pause_page = 0
         self._pause_reason = ''
         self._pending_archive = False
+        self._range_mode = False
+        self._range_start = 1
+        self._range_end = 1
+        self._thread_pages = 1
         # Threadmarks-only run state.
         self._tm_mode = False        # include filter is Threadmarks only
         self._tm_phase = ''          # 'index', 'probe' or 'page'
@@ -1523,25 +1963,34 @@ class ArchiverWindow(QMainWindow):
         box.setText(CHANGELOG)
         box.exec()
 
+    def _set_include_mode(self, mode):
+        """ALL, Pages and Threadmarks only are mutually exclusive."""
+        for box, name in ((self.chk_all, 'all'), (self.chk_pages, 'pages'),
+                          (self.chk_tm_only, 'tm')):
+            box.blockSignals(True)
+            box.setChecked(name == mode)
+            box.blockSignals(False)
+        pages = mode == 'pages'
+        self.page_from.setEnabled(pages)
+        self.page_to.setEnabled(pages)
+
     def _on_all_toggled(self, on):
         if on:
-            self.chk_tm_only.blockSignals(True)
-            self.chk_tm_only.setChecked(False)
-            self.chk_tm_only.blockSignals(False)
-        elif not self.chk_tm_only.isChecked():
-            self.chk_all.blockSignals(True)
-            self.chk_all.setChecked(True)
-            self.chk_all.blockSignals(False)
+            self._set_include_mode('all')
+        elif not self.chk_pages.isChecked() and not self.chk_tm_only.isChecked():
+            self._set_include_mode('all')
+
+    def _on_pages_toggled(self, on):
+        if on:
+            self._set_include_mode('pages')
+        elif not self.chk_all.isChecked() and not self.chk_tm_only.isChecked():
+            self._set_include_mode('all')
 
     def _on_tm_only_toggled(self, on):
         if on:
-            self.chk_all.blockSignals(True)
-            self.chk_all.setChecked(False)
-            self.chk_all.blockSignals(False)
-        elif not self.chk_all.isChecked():
-            self.chk_tm_only.blockSignals(True)
-            self.chk_tm_only.setChecked(True)
-            self.chk_tm_only.blockSignals(False)
+            self._set_include_mode('tm')
+        elif not self.chk_all.isChecked() and not self.chk_pages.isChecked():
+            self._set_include_mode('all')
 
     def _selected_formats(self):
         fmts = []
@@ -1554,15 +2003,7 @@ class ArchiverWindow(QMainWindow):
         return fmts
 
     def _on_fmt_toggled(self, on):
-        # Exactly one output format, and it cannot be cleared.
-        if on:
-            sender = self.sender()
-            for box in (self.chk_html, self.chk_pdf, self.chk_epub):
-                if box is not sender and box.isChecked():
-                    box.blockSignals(True)
-                    box.setChecked(False)
-                    box.blockSignals(False)
-            return
+        # Any combination of output formats, but at least one stays selected.
         if not self._selected_formats():
             box = self.sender()
             if isinstance(box, QCheckBox):
@@ -1779,10 +2220,27 @@ class ArchiverWindow(QMainWindow):
         opt_row.setContentsMargins(8, 0, 8, 0)
         opt_row.setSpacing(8)
         opt_row.addWidget(QLabel('Include:'))
-        self.chk_all = QCheckBox('ALL')
+        self.chk_all = OutlineCheckBox('ALL')
         self.chk_all.setChecked(True)
-        self.chk_tm_only = QCheckBox('Threadmarks only')
+        self.chk_pages = OutlineCheckBox('Pages')
+        self.page_from = QLineEdit()
+        self.page_to = QLineEdit()
+        for box in (self.page_from, self.page_to):
+            box.setFixedSize(28, 20)
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            box.setMaxLength(4)
+            box.setEnabled(False)
+            box.setStyleSheet(
+                'QLineEdit { background:#ffffff; color:#000000; border:2px inset #7a7a7a;'
+                ' padding:0; font:8pt Tahoma; }'
+                'QLineEdit:disabled { background:%s; color:%s; border-color:%s; }'
+                % (_COLORS['dis_top'], _COLORS['dis_text'], _COLORS['dis_edge']))
+        self.chk_tm_only = OutlineCheckBox('Threadmarks only')
         opt_row.addWidget(self.chk_all)
+        opt_row.addWidget(self.chk_pages)
+        opt_row.addWidget(self.page_from)
+        opt_row.addWidget(QLabel('to'))
+        opt_row.addWidget(self.page_to)
         opt_row.addWidget(self.chk_tm_only)
 
         divider = QLabel('|')
@@ -1792,10 +2250,10 @@ class ArchiverWindow(QMainWindow):
         opt_row.addSpacing(10)
 
         opt_row.addWidget(QLabel('Save as:'))
-        self.chk_html = QCheckBox('HTML')
+        self.chk_html = OutlineCheckBox('HTML')
         self.chk_html.setChecked(True)
-        self.chk_pdf = QCheckBox('PDF')
-        self.chk_epub = QCheckBox('EPUB')
+        self.chk_pdf = OutlineCheckBox('PDF')
+        self.chk_epub = OutlineCheckBox('EPUB')
         opt_row.addWidget(self.chk_html)
         opt_row.addWidget(self.chk_pdf)
         opt_row.addWidget(self.chk_epub)
@@ -1804,6 +2262,7 @@ class ArchiverWindow(QMainWindow):
 
         # Mutually exclusive include selection, at least one always checked.
         self.chk_all.toggled.connect(self._on_all_toggled)
+        self.chk_pages.toggled.connect(self._on_pages_toggled)
         self.chk_tm_only.toggled.connect(self._on_tm_only_toggled)
         # Single output format, at least one always checked.
         for box in (self.chk_html, self.chk_pdf, self.chk_epub):
@@ -2053,28 +2512,52 @@ class ArchiverWindow(QMainWindow):
                 self.browser.url().toString() if self.browser is not None else '')
             if root:
                 self._base_url_str = root
-            total = page_count_from_html(html, self._base_url_str)
+            total = max(1, page_count_from_html(html, self._base_url_str))
             title = thread_title_from_html(html)
+            self._thread_pages = total
 
-            self._total_pages = total
+            if getattr(self, 'chk_pages', None) is not None and self.chk_pages.isChecked():
+                start, end = clamp_page_range(
+                    self.page_from.text(), self.page_to.text(), total)
+                self.page_from.setText(str(start))
+                self.page_to.setText(str(end))
+                if start > end:
+                    self.progress.setVisible(False)
+                    self._cleanup_capture()
+                    self.set_status('From page must be less than or equal to To page.', 'err')
+                    return
+                self._range_mode = True
+                self._range_start = start
+                self._range_end = end
+                self._total_pages = end - start + 1
+                self._current_page = start
+            else:
+                self._range_mode = False
+                self._range_start = 1
+                self._range_end = total
+                self._total_pages = total
+                self._current_page = 1
+
             self._thread_title = title
-            self._current_page = 1
             self._saved_files = []
             self._page_attempts = 0
             self._update_estimate()
 
-            if total >= LONG_RUN_PAGES:
+            if self._total_pages >= LONG_RUN_PAGES:
                 reply = QMessageBox.question(
                     self, 'Long thread',
-                    'Thread: %d pages - est. %s - continue?' % (total, self._estimate_label()),
+                    'Thread: %d pages - est. %s - continue?' % (self._total_pages, self._estimate_label()),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No)
                 if reply != QMessageBox.StandardButton.Yes:
                     self._abort_run('Cancelled.')
                     return
 
-            # Save page 1
-            self._save_current_page(1, token)
+            if self._range_mode and self._range_start > 1:
+                self._request_page(self._range_start, token)
+            else:
+                # Save page 1
+                self._save_current_page(1, token)
         except Exception as exc:
             self.set_status('Page 1 error: %s' % exc, 'err')
 
@@ -2125,17 +2608,24 @@ class ArchiverWindow(QMainWindow):
             if self._slow_pages > 0:
                 self._slow_pages -= 1
 
-            self.set_status('Saved page %d of %d' % (page_num, self._total_pages))
-            self.progress.setValue(int(page_num / max(self._total_pages, 1) * 100))
+            done = len(self._saved_files)
+            self.set_status('Saved page %d of %d' % (done, self._total_pages))
+            self.progress.setValue(int(done / max(self._total_pages, 1) * 100))
             self._update_estimate()
 
-            if page_num < self._total_pages:
+            if page_num < self._active_last_page():
                 self._current_page += 1
                 self._request_page(self._current_page, token)
             else:
                 self._finalize_archive()
         except Exception as exc:
             self.set_status('Save page error: %s' % exc, 'err')
+
+    def _active_last_page(self):
+        """Last actual page number the current run may request."""
+        if getattr(self, '_range_mode', False):
+            return self._range_end
+        return self._total_pages
 
     def _request_page(self, page_num, token=None):
         """Navigate to a page and arm the per-page watchdog."""
@@ -2460,7 +2950,7 @@ class ArchiverWindow(QMainWindow):
             self._handle_tm_failure('Load timeout', load_failure=True)
             return
         page = self._current_page
-        if page <= 0 or page > self._total_pages:
+        if page <= 0 or page > self._active_last_page():
             return
         self._handle_page_failure(page, 'Load timeout', load_failure=True)
 
@@ -2535,7 +3025,7 @@ class ArchiverWindow(QMainWindow):
                 self._pending_archive = False
                 self.set_status('Page load failed.', 'err')
                 return
-            if self._current_page > 0 and self._current_page <= self._total_pages:
+            if self._current_page > 0 and self._current_page <= self._active_last_page():
                 self._handle_page_failure(self._current_page, 'Load failed', load_failure=True)
             return
 
@@ -2546,7 +3036,7 @@ class ArchiverWindow(QMainWindow):
             QTimer.singleShot(delay, lambda t=token: self._get_page_html(self._on_got_page1, t))
             return
 
-        if self._current_page > 0 and self._current_page <= self._total_pages:
+        if self._current_page > 0 and self._current_page <= self._active_last_page():
             # Give JS a moment to render, then get HTML. The pause is random.
             delay = self._next_delay()
             token = self._run_token

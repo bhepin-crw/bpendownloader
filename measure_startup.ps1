@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Exe)
+﻿param([Parameter(Mandatory=$true)][string]$Exe)
 Add-Type -TypeDefinition @"
 using System;using System.Text;using System.Runtime.InteropServices;using System.Collections.Generic;
 public class WM {
@@ -21,7 +21,7 @@ $sw = [Diagnostics.Stopwatch]::StartNew()
 $found = $null
 while ($sw.Elapsed.TotalSeconds -lt 120) {
     $wins = [WM]::All()
-    $hit = $wins | Where-Object { $_ -cmatch "::XenForo Thread (Archiver|Sequential Downloader)( v\.1\.0)? \d+x\d+$" }
+    $hit = $wins | Where-Object { $_ -cmatch "::Xen[Ff]oro Thread (Archiver|Sequential Downloader|Manager)( v\.1\.0)? \d+x\d+$" }
     if ($hit) { $found = $hit; break }
     Start-Sleep -Milliseconds 200
 }

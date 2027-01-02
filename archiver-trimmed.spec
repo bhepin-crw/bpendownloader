@@ -1,16 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Build config for the trimmed XenForo Thread Archiver (single-file EXE).
+"""Build config for the trimmed XenForo Thread Archiver (one-folder payload).
 
-Application code in archiver.py is untouched. The payload is trimmed by:
-  - no duplicate --add-binary copies of the Qt6 DLLs (the PyQt6 hook already
-    collects them under PyQt6\Qt6\bin\)
-  - custom hook-PyQt6.QtWebEngineCore.py in this directory, which mirrors
-    PyInstaller's official hook but drops the Chromium *.debug.pak resources
-    and every locale .pak except en-US.pak
+The payload is wrapped into one distributable EXE by build_wrapper.py, which
+extracts this folder once to LocalAppData and reuses it on later runs.
 """
 import os
-
-from PyInstaller.building.splash import Splash
 
 a = Analysis(
     ['archiver.py'],
@@ -28,23 +22,12 @@ a = Analysis(
 
 pyz = PYZ(a.pure, a.zipped_data)
 
-splash = Splash(
-    os.path.join(SPECPATH, os.environ.get('XFA_SPLASH', 'splash_blue.png')),
-    binaries=a.binaries,
-    datas=a.datas,
-    always_on_top=False,
-    minify_script=True,
-)
-
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
-    splash,
-    splash.binaries,
     [],
-    name='xenoforo-thread-archiver-trimmed',
+    exclude_binaries=True,
+    name='xenoforo-thread-archiver',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -55,4 +38,13 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name='xenoforo-thread-archiver',
 )

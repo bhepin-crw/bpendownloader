@@ -1,0 +1,50 @@
+﻿XenForo Thread Archiver / Sequential Downloader plan
+Current version: 1.4
+
+BUILDS
+- Blue: xenoforo-thread-archiver.exe (XenForo Thread Archiver). Blue final HTML must never contain quote manager tools (no post checkmarks, Quote buttons, QUOTE MANAGEMENT page, or quote copy/save buttons).
+- Green: xenoforo-thread-sequential-downloader.exe. Renamed Xenforo Thread Manager v.1.4m. The Green version will now be a Moderation tools version.
+
+PLANNED GENERAL FEATURES (both builds unless noted)
+1. Page range for Download All
+- Add a Pages variant to the Include row: ALL / Pages [from] to [to] / Threadmarks only.
+- Pages and ALL are mutually exclusive variants of the Download All system.
+- Blank or unchecked Pages keeps the current full-thread behavior.
+- Keep the from/to number boxes compact.
+- Max pages is detected from .pageNav. Automatically cap both numbers to 1..max detected pages.
+- 0 or invalid input becomes 1 in the first box and max detected pages in the second box.
+- Validate from <= to after clamping.
+- Progress, estimate, long-run prompt and stop condition use the requested range length.
+- Threadmarks only remains separate and is not a page-range variant.
+
+2. By user dropdown in final HTML
+- The archive HTML toolbar gets a By user dropdown listing every user in the captured pages, including users whose replies are not threadmarked.
+- Selecting a user shows all posts by that user, threadmarked or not.
+- The user filter combines with the threadmark category filter instead of replacing it.
+- HTML only; PDF and EPUB stay unfiltered unless a later export-time filter is added.
+
+GREEN BUILD: MODERATION TOOLS VERSION
+- The Green version becomes the Moderation tools build. Only Green final HTML gets these tools; Blue final HTML never does.
+- In the final HTML, every post has a checkmark/checkbox to select that post for quoting.
+- Selecting posts and using Quote wraps the affected posts/quotes (preserving their own nested quote tags) into one separate QUOTE MANAGEMENT page containing all selected quotes.
+- The QUOTE MANAGEMENT page has minor text editing functionality to move text around and make small edits.
+- Below the QUOTE MANAGEMENT page editor are COPY TO CLIPBOARD and SAVE AS TXT buttons.
+- One large switch button aligned right switches between archive and the single QUOTE MANAGEMENT page: archive mode shows ">" with smaller "quotes"; QUOTE MANAGEMENT mode shows "<" with smaller "thread".
+- By user sorting in the Green build keeps the post checkmarks and checked state.
+
+REQUIREMENT AS GIVEN
+"Green version will now be a Moderation tools version with the ability in final html to select specific posts for quoting, with all posts having a checkmark to select them.
+we will need like a {<} {>} button to switch modes or pages, because clicking quote should wrap the affected quote and its own quote tags into a new separate QUOTE page that has minor text editing functionality to move text around and a COPY TO CLIPBOARD and SAVE AS TXT buttons below."
+
+QUOTE FORMAT (verified against XenForo 2 markup)
+- BBCode: [QUOTE="Name, post: 128356313, member: 44955"]...[/QUOTE]. member is the quoted author's user id. expand:full is optional.
+- Captured rendered quote blocks use classes bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote js-expandWatch with data-attributes="member: 44955", data-quote="Name", data-source="post: 128356313".
+- Attribution anchor uses class bbCodeBlock-sourceJump, href /goto/post?id=128356313 (or post route), data-xf-click="attribution", data-content-selector="#post-128356313", text "Name said:".
+- In final archive HTML, quote attribution links must resolve to the live absolute URL on the forum host so clicking the name opens the live post.
+- In Green QUOTE MANAGEMENT, selecting posts emits the same XenForo BBCode wrapper with post and member ids, preserving nested quotes converted from the captured quote blocks.
+- Nested quotes are preserved with their own data-quote, data-source and data-attributes values.
+
+OPEN POINTS TO CONFIRM
+- Editor: plain-text textarea that includes the [QUOTE] tags, or rich text editing?
+- SAVE AS TXT default filename and whether it downloads immediately.
+- Whether the Green build keeps its current XenForo Thread Sequential Downloader heading/window title or gets a Moderation tools title.
