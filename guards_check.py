@@ -168,8 +168,8 @@ MEMBER_QUOTE = '''<html><body>
 _mq = archiver.extract_posts_from_html(MEMBER_QUOTE, 'https://f.example/threads/x.1/')
 check('post author member id is extracted',
       _mq and _mq[0].get('member_id') == '777', _mq[0] if _mq else None)
-check('quote attribution href is made absolute',
-      'href="https://f.example/goto/post?id=41"' in _mq[0]['html'], _mq[0]['html'])
+check('extraction keeps the captured quote href unchanged',
+      'href="/goto/post?id=41"' in _mq[0]['html'], _mq[0]['html'])
 # ------------------------------------------------------- save path (no browser)
 requested = []
 finalized = []
@@ -411,6 +411,23 @@ check('green archive quotes preserve XenForo attributes and nested tags',
       'quoteAttrFromBlock' in _green_html
       and 'data-quote' in _green_html and 'data-attributes' in _green_html
       and 'data-source' in _green_html, '')
+
+
+def quote_archive_for(exe, posts):
+    return _with_exe(exe, lambda: archiver.build_archive_html(
+        'T', 'https://f.example/t/x/', 1, posts, '2026-01-01T00:00:00Z'))
+
+
+_blue_quote_html = quote_archive_for(
+    r'C:\00 SOURCE\xenoforo-thread-archiver.exe', _mq)
+_green_quote_html = quote_archive_for(
+    r'C:\00 SOURCE\xenoforo-thread-sequential-downloader.exe', _mq)
+check('blue archive leaves quote hrefs untouched',
+      'href="/goto/post?id=41"' in _blue_quote_html
+      and 'href="https://f.example/goto/post?id=41"' not in _blue_quote_html,
+      '')
+check('green archive resolves quote attribution to the live forum URL',
+      'href="https://f.example/goto/post?id=41"' in _green_quote_html, '')
 
 # ------------------------------------------------------- thread url detection
 check('thread root detected',

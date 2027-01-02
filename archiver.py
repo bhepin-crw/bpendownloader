@@ -1021,11 +1021,6 @@ def extract_posts_from_html(html, page_url):
             tm_title_el = art.select_one('.threadmarkLabel')
             threadmark_title = tm_title_el.get_text(strip=True) if tm_title_el else ''
 
-        # Quote attribution links must stay live when the archive is opened locally.
-        for link in content.select('a.bbCodeBlock-sourceJump[href]'):
-            href = link.get('href') or ''
-            if href and not re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I):
-                link['href'] = urljoin(page_url or '', href)
         posts.append({
             'page': page_url, 'author': author, 'date': date, 'id': pid,
             'member_id': member_id, 'html': str(content),
@@ -1061,6 +1056,18 @@ def clamp_page_range(raw_from, raw_to, total):
     start = parse(raw_from, 1)
     end = parse(raw_to, total)
     return start, end
+
+
+def _absolute_quote_links(html, base_url):
+    """Resolve captured quote attribution links against the forum URL."""
+    soup = BeautifulSoup(html or '', 'html.parser')
+    changed = False
+    for link in soup.select('a.bbCodeBlock-sourceJump[href]'):
+        href = link.get('href') or ''
+        if href and not re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I):
+            link['href'] = urljoin(base_url or '', href)
+            changed = True
+    return str(soup) if changed else html
 
 
 def build_archive_html(title, base_str, total, posts, archived_at, version=None, moderation=None):
@@ -1107,6 +1114,9 @@ def build_archive_html(title, base_str, total, posts, archived_at, version=None,
                 'aria-label="Select post %s by %s"><span class="box"></span></label>'
                 % (escape(pid_num), escape(pid_num), escape(author))
             )
+        post_html = p['html']
+        if moderation:
+            post_html = _absolute_quote_links(post_html, base_str)
         rows.append(
             '<div class="%s" id="post-%d" data-category="%s" data-author="%s" '
             'data-pid="%s" data-member-id="%s">'
@@ -1125,7 +1135,7 @@ def build_archive_html(title, base_str, total, posts, archived_at, version=None,
                 escape(author), escape(p['date']),
                 ('<span class="post-id">#%s</span>' % escape(p['id'])) if p.get('id') else '',
                 ('<div class="threadmark-line">%s</div>' % badge) if badge else '',
-                p['html'],
+                post_html,
             )
         )
 
